@@ -68,6 +68,7 @@ public class MenuScreen extends Screen {
     private HudItem editing = null; // otwarte ustawienia
     private boolean editingView = false;
     private boolean editingBrightness = false;
+    private boolean editingGlow = false;
 
     private static final String[] STATS = {"FPS", "Ping", "TPS"};
     private static final boolean[] statOn = new boolean[STATS.length];
@@ -128,6 +129,9 @@ public class MenuScreen extends Screen {
         p.setProperty("view.z", String.valueOf(ViewModel.z));
         p.setProperty("view.size", String.valueOf(ViewModel.size));
         p.setProperty("view.hand", String.valueOf(ViewModel.hand));
+        p.setProperty("view.side", String.valueOf(ViewModel.side));
+        p.setProperty("glow.enabled", String.valueOf(Glow.enabled));
+        p.setProperty("glow.style", String.valueOf(Glow.style));
         p.setProperty("armor.mode", String.valueOf(armorMode));
         p.setProperty("use.mode", String.valueOf(useMode));
         try (OutputStream out = Files.newOutputStream(configFile())) {
@@ -163,6 +167,9 @@ public class MenuScreen extends Screen {
         ViewModel.z = number(p, "view.z", 0, -100, 100);
         ViewModel.size = number(p, "view.size", 1, 0.2f, 3);
         ViewModel.hand = (int) number(p, "view.hand", 0, 0, 2);
+        ViewModel.side = (int) number(p, "view.side", 0, 0, 2);
+        Glow.enabled = Boolean.parseBoolean(p.getProperty("glow.enabled"));
+        Glow.style = (int) number(p, "glow.style", 0, 0, Glow.STYLES.length - 1);
         armorMode = (int) number(p, "armor.mode", 0, 0, 2);
         useMode = (int) number(p, "use.mode", 1, 0, 2);
     }
@@ -233,6 +240,7 @@ public class MenuScreen extends Screen {
             int sy = (i / 9) * 18;
             context.fill(sx, sy, sx + 17, sy + 17, 0x90000000);
             ItemStack stack = client.player.getInventory().getStack(9 + i);
+            Glow.draw(context, sx, sy, stack);
             context.drawItem(stack, sx, sy);
             context.drawStackOverlay(client.textRenderer, stack, sx, sy);
         }
@@ -467,7 +475,8 @@ public class MenuScreen extends Screen {
                 box(context, 10, 156, w - 20, 20, theme[2], "Wytrzymałość: " + MODES[mode]);
             }
         } else if (editingView) {
-            box(context, 10, 46, w - 20, 20, theme[1], "< Wróć (View Model)");
+            box(context, 10, 46, half, 20, theme[1], "< Wróć (View Model)");
+            box(context, right, 46, half, 20, theme[2], "Działa na: " + ViewModel.SIDES[ViewModel.side]);
             box(context, 10, 68, half, 20, theme[2], "Mniejsze (-)");
             box(context, right, 68, half, 20, theme[2], "Większe (+) " + Math.round(ViewModel.size * 100) + "%");
             box(context, 10, 90, half, 20, theme[2], "X - (lewo)");
@@ -485,6 +494,11 @@ public class MenuScreen extends Screen {
             box(context, 10, 90, half, 20, theme[2], "-1%");
             box(context, right, 90, half, 20, theme[2], "+1%");
             box(context, 10, 112, w - 20, 20, theme[2], "Reset (100%)");
+        } else if (editingGlow) {
+            box(context, 10, 46, w - 20, 20, theme[1], "< Wróć (Glow)");
+            for (int i = 0; i < Glow.STYLES.length; i++) {
+                box(context, 10, 68 + i * 22, w - 20, 20, i == Glow.style ? theme[1] : theme[2], Glow.STYLES[i]);
+            }
         } else if (selected == 0) {
             for (Module module : ModuleManager.MODULES) {
                 String label = module.getName() + (module.isEnabled() ? ": ON" : ": OFF");
@@ -513,6 +527,8 @@ public class MenuScreen extends Screen {
         } else if (selected == VISUALS) {
             box(context, 10, y, half, 20, theme[2], "Kolor: " + COLOR_NAMES[color]);
             box(context, right, y, half, 20, theme[2], "Jasność: " + brightness + "%");
+            box(context, right, 68, half, 20, Glow.enabled ? theme[1] : theme[2],
+                    "Glow" + (Glow.enabled ? ": ON" : ": OFF"));
             if (colorsOpen) {
                 for (int i = 0; i < COLOR_NAMES.length; i++) {
                     y += 22;
@@ -575,7 +591,10 @@ public class MenuScreen extends Screen {
         int w = panelWidth();
         int half = (w - 24) / 2;
         int right = 14 + half;
-        if (inside(mx, my, 10, 46, w - 20, 20)) editingView = false;
+        if (inside(mx, my, 10, 46, half, 20)) editingView = false;
+        else if (inside(mx, my, right, 46, half, 20)) {
+            ViewModel.side = (ViewModel.side + 1) % ViewModel.SIDES.length;
+        }
         else if (inside(mx, my, 10, 68, half, 20)) ViewModel.size = Math.max(0.2f, ViewModel.size - 0.1f);
         else if (inside(mx, my, right, 68, half, 20)) ViewModel.size = Math.min(3.0f, ViewModel.size + 0.1f);
         else if (inside(mx, my, 10, 90, half, 20)) ViewModel.x -= 0.05f;
@@ -590,6 +609,7 @@ public class MenuScreen extends Screen {
             ViewModel.z = 0;
             ViewModel.size = 1.0f;
             ViewModel.hand = 0;
+            ViewModel.side = 0;
         } else if (inside(mx, my, right, 156, half, 20)) {
             ViewModel.hand = (ViewModel.hand + 1) % ViewModel.HANDS.length;
         } else return false;
@@ -612,6 +632,22 @@ public class MenuScreen extends Screen {
         return true;
     }
 
+    private boolean clickGlow(double mx, double my) {
+        int w = panelWidth();
+        if (inside(mx, my, 10, 46, w - 20, 20)) {
+            editingGlow = false;
+            return true;
+        }
+        for (int i = 0; i < Glow.STYLES.length; i++) {
+            if (inside(mx, my, 10, 68 + i * 22, w - 20, 20)) {
+                Glow.style = i;
+                Glow.enabled = true; // żeby zmianę było widać
+                return true;
+            }
+        }
+        return false;
+    }
+
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         double mx = (mouseX - left()) / scale();
@@ -629,12 +665,14 @@ public class MenuScreen extends Screen {
                 editing = null;
                 editingView = false;
                 editingBrightness = false;
+                editingGlow = false;
                 return true;
             }
         }
-        if (editing != null || editingView || editingBrightness) {
+        if (editing != null || editingView || editingBrightness || editingGlow) {
             boolean used = button == 0 && (editing != null ? clickSettings(mx, my)
-                    : editingView ? clickView(mx, my) : clickBrightness(mx, my));
+                    : editingView ? clickView(mx, my)
+                    : editingGlow ? clickGlow(mx, my) : clickBrightness(mx, my));
             if (used) return true;
             return super.mouseClicked(mouseX, mouseY, button);
         }
@@ -673,6 +711,12 @@ public class MenuScreen extends Screen {
         }
         if (selected == HUD && clickItem(INVENTORY, mx, my, 10, 46, w - 20, button)) return true;
         if (selected == VISUALS) {
+            // Glow: lewy włącza, prawy otwiera wybór koloru
+            if (inside(mx, my, right, 68, half, 20)) {
+                if (button == 0) Glow.enabled = !Glow.enabled;
+                if (button == 1) editingGlow = true;
+                return true;
+            }
             // prawy przycisk rozwija i zwija listę
             if (button == 1 && inside(mx, my, 10, 46, half, 20)) {
                 colorsOpen = !colorsOpen;
