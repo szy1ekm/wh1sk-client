@@ -50,10 +50,13 @@ public class Gui {
         context.getMatrices().translate(0f, (1 - ease((now - openStart) / 450f)) * 24, 0f);
 
         for (int i = 6; i > 0; i--) { // miękki cień
-            round(context, -i, -i + 2, w + 2 * i, h + 2 * i, 0x14000000);
+            round(context, -i, -i + 2, w + 2 * i, h + 2 * i, 12 + i, 0x14000000);
         }
-        round(context, 0, 0, w, h, background);
-        context.fillGradient(2, 2, w - 2, 22, accent, mix(accent, 0xFF000000, 0.45f));
+        round(context, 0, 0, w, h, 12, background);
+        for (int row = 0; row < 22; row++) { // pasek tytułu z okrągłymi rogami
+            int in = inset(row, 1000, 12);
+            context.fill(in, row, w - in, row + 1, mix(accent, 0xFF000000, 0.45f * row / 22));
+        }
 
         // ruszająca się, mieniąca linia pod tytułem
         long time = System.currentTimeMillis();
@@ -101,7 +104,7 @@ public class Gui {
 
         if (a[3] > 0.05f) round(context, x - 1, y - 1, w + 2, h + 2, fade(0xB0FFFFFF, a[3] * p)); // obwódka
         round(context, x, y, w, h, fill);
-        context.fill(x + 2, y + 1, x + w - 2, y + 2, fade(0x30FFFFFF, p)); // połysk u góry
+        context.fill(x + h / 2, y + 1, x + w - h / 2, y + 2, fade(0x30FFFFFF, p)); // połysk u góry
 
         boolean on = label.endsWith(": ON");
         boolean off = label.endsWith(": OFF");
@@ -121,13 +124,23 @@ public class Gui {
         }
     }
 
-    // prostokąt z zaokrąglonymi rogami
+    // w pełni okrągłe końce
     private static void round(DrawContext context, int x, int y, int w, int h, int color) {
-        context.fill(x + 2, y, x + w - 2, y + 1, color);
-        context.fill(x + 1, y + 1, x + w - 1, y + 2, color);
-        context.fill(x, y + 2, x + w, y + h - 2, color);
-        context.fill(x + 1, y + h - 2, x + w - 1, y + h - 1, color);
-        context.fill(x + 2, y + h - 1, x + w - 2, y + h, color);
+        round(context, x, y, w, h, h / 2, color);
+    }
+
+    // prostokąt z rogami o promieniu r, rysowany linijka po linijce
+    private static void round(DrawContext context, int x, int y, int w, int h, int r, int color) {
+        for (int row = 0; row < h; row++) {
+            int in = inset(row, h, r);
+            context.fill(x + in, y + row, x + w - in, y + row + 1, color);
+        }
+    }
+
+    // o ile skrócić linijkę, żeby róg był okrągły
+    private static int inset(int row, int h, int r) {
+        double d = r - Math.min(row, h - 1 - row) - 0.5;
+        return d <= 0 ? 0 : (int) Math.round(r - Math.sqrt(r * r - d * d));
     }
 
     private static int mix(int a, int b, float t) {
