@@ -9,6 +9,7 @@ import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.item.ItemStack;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.text.Text;
+import org.lwjgl.glfw.GLFW;
 import pl.wh1sk.client.module.Module;
 import pl.wh1sk.client.module.ModuleManager;
 
@@ -38,7 +39,19 @@ public class MenuScreen extends Screen {
     private static final EquipmentSlot[] ARMOR_SLOTS =
             {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
 
+    private static final HudItem CPS = new HudItem("CPS");
+    private static final HudItem HOUR = new HudItem("Hour");
+
+    private static int brightness = 100; // jasność GUI w %
+
+    private static final java.util.ArrayDeque<Long> leftClicks = new java.util.ArrayDeque<>();
+    private static final java.util.ArrayDeque<Long> rightClicks = new java.util.ArrayDeque<>();
+    private static boolean leftDown = false;
+    private static boolean rightDown = false;
+
     private HudItem editing = null; // otwarte ustawienia
+    private boolean editingView = false;
+    private boolean editingBrightness = false;
 
     private static final String[] STATS = {"FPS", "Ping", "TPS"};
     private static final boolean[] statOn = new boolean[STATS.length];
@@ -52,13 +65,13 @@ public class MenuScreen extends Screen {
     }
 
     private static final String[] COLOR_NAMES = {"Czerwony", "Czarny", "Biały", "Różowy", "Niebieski"};
-    // dla każdego koloru: tło, pasek/aktywny, przycisk, tekst
+    // dla każdego koloru: tło, pasek/aktywny, przycisk
     private static final int[][] THEMES = {
-            {0xE0200808, 0xFFC01818, 0xFF6A1010, 0xFFFFFFFF},
-            {0xF0050505, 0xFF404040, 0xFF1C1C1C, 0xFFFFFFFF},
-            {0xF0F4F4F4, 0xFFFFFFFF, 0xFFCFCFCF, 0xFF101010},
-            {0xE0300A20, 0xFFE8489C, 0xFF8A2A5E, 0xFFFFFFFF},
-            {0xE0081028, 0xFF1F5FD0, 0xFF12306A, 0xFFFFFFFF},
+            {0xE0200808, 0xFFC01818, 0xFF6A1010},
+            {0xF0050505, 0xFF404040, 0xFF1C1C1C},
+            {0xF0F4F4F4, 0xFFFFFFFF, 0xFFCFCFCF},
+            {0xE0300A20, 0xFFE8489C, 0xFF8A2A5E},
+            {0xE0081028, 0xFF1F5FD0, 0xFF12306A},
     };
 
     // zapamiętane do wyłączenia gry
@@ -77,6 +90,11 @@ public class MenuScreen extends Screen {
         if (INVENTORY.on) drawInventory(context, client);
         if (POTIONS.on) drawPotions(context, client, false);
         if (ARMOR.on) drawArmor(context, client, false);
+        if (CPS.on) {
+            countClicks(client);
+            drawCps(context, client);
+        }
+        if (HOUR.on) drawHour(context, client);
         int y = 5;
         for (int i = 0; i < STATS.length; i++) {
             if (!statOn[i]) continue;
@@ -181,6 +199,38 @@ public class MenuScreen extends Screen {
         context.getMatrices().pop();
     }
 
+    // liczy kliknięcia z ostatniej sekundy
+    private static void countClicks(MinecraftClient client) {
+        long handle = client.getWindow().getHandle();
+        boolean playing = client.currentScreen == null;
+        boolean left = playing && GLFW.glfwGetMouseButton(handle, GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
+        boolean right = playing && GLFW.glfwGetMouseButton(handle, GLFW.GLFW_MOUSE_BUTTON_RIGHT) == GLFW.GLFW_PRESS;
+        long now = System.currentTimeMillis();
+        if (left && !leftDown) leftClicks.add(now);
+        if (right && !rightDown) rightClicks.add(now);
+        leftDown = left;
+        rightDown = right;
+        while (!leftClicks.isEmpty() && now - leftClicks.peekFirst() > 1000) leftClicks.pollFirst();
+        while (!rightClicks.isEmpty() && now - rightClicks.peekFirst() > 1000) rightClicks.pollFirst();
+    }
+
+    private static void drawCps(DrawContext context, MinecraftClient client) {
+        drawLabel(context, client, CPS, "CPS: " + leftClicks.size() + " | " + rightClicks.size(), 5, 45);
+    }
+
+    private static void drawHour(DrawContext context, MinecraftClient client) {
+        String time = java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
+        float x = (context.getScaledWindowWidth() - client.textRenderer.getWidth(time) * HOUR.scale) / 2;
+        drawLabel(context, client, HOUR, time, x, 5);
+    }
+
+    private static void drawLabel(DrawContext context, MinecraftClient client, HudItem e, String text,
+                                  float baseX, float baseY) {
+        place(context, e, baseX, baseY, client.textRenderer.getWidth(text), 9);
+        context.drawTextWithShadow(client.textRenderer, text, 0, 0, 0xFFFFFFFF);
+        context.getMatrices().pop();
+    }
+
     // przybliżone TPS: ile ticków świata minęło przez około 5 sekund
     private static void updateTps(MinecraftClient client) {
         long now = System.currentTimeMillis();
@@ -230,10 +280,29 @@ public class MenuScreen extends Screen {
         return Math.max(0, Math.min(y, height - 22 * scale()));
     }
 
+    // poniżej 100% przyciemnia, powyżej rozjaśnia
+    private static int shade(int argb) {
+        float f = brightness / 100f;
+        int result = argb & 0xFF000000;
+        for (int shift = 0; shift <= 16; shift += 8) {
+            int c = (argb >> shift) & 0xFF;
+            float v = f <= 1 ? c * (0.2f + 0.8f * f) : c + (255 - c) * (f - 1) * 0.7f;
+            result |= Math.round(v) << shift;
+        }
+        return result;
+    }
+
+    // ciemny napis na jasnym tle, biały na ciemnym
+    private static int textColor(int fill) {
+        int light = (((fill >> 16) & 0xFF) * 3 + ((fill >> 8) & 0xFF) * 6 + (fill & 0xFF)) / 10;
+        return light > 140 ? 0xFF101010 : 0xFFFFFFFF;
+    }
+
     private void box(DrawContext context, int x, int y, int w, int h, int fill, String label) {
-        context.fill(x, y, x + w, y + h, fill);
+        int shaded = shade(fill);
+        context.fill(x, y, x + w, y + h, shaded);
         context.drawText(textRenderer, label, x + (w - textRenderer.getWidth(label)) / 2,
-                y + (h - 8) / 2, THEMES[color][3], false);
+                y + (h - 8) / 2, textColor(shaded), false);
     }
 
     private static boolean inside(double mx, double my, int x, int y, int w, int h) {
@@ -250,7 +319,7 @@ public class MenuScreen extends Screen {
         context.getMatrices().translate(left(), top(), 0);
         context.getMatrices().scale(scale(), scale(), 1);
 
-        context.fill(0, 0, w, panelHeight(), theme[0]);
+        context.fill(0, 0, w, panelHeight(), shade(theme[0]));
         box(context, 0, 0, w, 22, theme[1], title.getString());
 
         for (int i = 0; i < CATEGORIES.length; i++) {
@@ -258,9 +327,9 @@ public class MenuScreen extends Screen {
         }
 
         int y = 46;
+        int half = (w - 24) / 2;
+        int right = 14 + half;
         if (editing != null) {
-            int half = (w - 24) / 2;
-            int right = 14 + half;
             box(context, 10, 46, w - 20, 20, theme[1], "< Wróć (" + editing.name + ")");
             box(context, 10, 68, half, 20, theme[2], "Mniejsze (-)");
             box(context, right, 68, half, 20, theme[2], "Większe (+) " + Math.round(editing.scale * 100) + "%");
@@ -269,6 +338,24 @@ public class MenuScreen extends Screen {
             box(context, 10, 112, half, 20, theme[2], "W górę");
             box(context, right, 112, half, 20, theme[2], "W dół");
             box(context, 10, 134, w - 20, 20, theme[2], "Reset");
+        } else if (editingView) {
+            box(context, 10, 46, w - 20, 20, theme[1], "< Wróć (View Model)");
+            box(context, 10, 68, half, 20, theme[2], "Mniejsze (-)");
+            box(context, right, 68, half, 20, theme[2], "Większe (+) " + Math.round(ViewModel.size * 100) + "%");
+            box(context, 10, 90, half, 20, theme[2], "X - (lewo)");
+            box(context, right, 90, half, 20, theme[2], "X + (prawo) " + String.format("%.2f", ViewModel.x));
+            box(context, 10, 112, half, 20, theme[2], "Y - (dół)");
+            box(context, right, 112, half, 20, theme[2], "Y + (góra) " + String.format("%.2f", ViewModel.y));
+            box(context, 10, 134, half, 20, theme[2], "Z - (dalej)");
+            box(context, right, 134, half, 20, theme[2], "Z + (bliżej) " + String.format("%.2f", ViewModel.z));
+            box(context, 10, 156, w - 20, 20, theme[2], "Reset");
+        } else if (editingBrightness) {
+            box(context, 10, 46, w - 20, 20, theme[1], "< Wróć (Jasność " + brightness + "%)");
+            box(context, 10, 68, half, 20, theme[2], "-10%");
+            box(context, right, 68, half, 20, theme[2], "+10%");
+            box(context, 10, 90, half, 20, theme[2], "-1%");
+            box(context, right, 90, half, 20, theme[2], "+1%");
+            box(context, 10, 112, w - 20, 20, theme[2], "Reset (100%)");
         } else if (selected == 0) {
             for (Module module : ModuleManager.MODULES) {
                 String label = module.getName() + (module.isEnabled() ? ": ON" : ": OFF");
@@ -276,25 +363,30 @@ public class MenuScreen extends Screen {
                 y += 22;
             }
             if (ModuleManager.MODULES.isEmpty()) {
-                context.drawText(textRenderer, "Brak modułów", (w - textRenderer.getWidth("Brak modułów")) / 2,
-                        panelHeight() / 2, theme[3], false);
+                box(context, 10, y, w - 20, 20, theme[2], "Brak modułów");
             }
         } else if (selected == GAME) {
+            // lewa kolumna
             for (int i = 0; i < STATS.length; i++) {
                 String label = STATS[i] + (statOn[i] ? ": ON" : ": OFF");
-                box(context, 10, y, w - 20, 20, statOn[i] ? theme[1] : theme[2], label);
-                y += 22;
+                box(context, 10, y + i * 22, half, 20, statOn[i] ? theme[1] : theme[2], label);
             }
-            toggleBox(context, POTIONS, y, w);
-            toggleBox(context, ARMOR, y + 22, w);
+            toggleBox(context, POTIONS, 10, 112, half);
+            // prawa kolumna
+            toggleBox(context, ARMOR, right, 46, half);
+            box(context, right, 68, half, 20, ViewModel.enabled ? theme[1] : theme[2],
+                    "View Model" + (ViewModel.enabled ? ": ON" : ": OFF"));
+            toggleBox(context, CPS, right, 90, half);
+            toggleBox(context, HOUR, right, 112, half);
         } else if (selected == HUD) {
-            toggleBox(context, INVENTORY, y, w);
+            toggleBox(context, INVENTORY, 10, 46, w - 20);
         } else if (selected == VISUALS) {
-            box(context, 10, y, w - 20, 20, theme[2], "Kolor: " + COLOR_NAMES[color]);
+            box(context, 10, y, half, 20, theme[2], "Kolor: " + COLOR_NAMES[color]);
+            box(context, right, y, half, 20, theme[2], "Jasność: " + brightness + "%");
             if (colorsOpen) {
                 for (int i = 0; i < COLOR_NAMES.length; i++) {
                     y += 22;
-                    box(context, 24, y, w - 48, 20, i == color ? theme[1] : theme[2], COLOR_NAMES[i]);
+                    box(context, 10, y, half, 20, i == color ? theme[1] : theme[2], COLOR_NAMES[i]);
                 }
             }
         }
@@ -306,17 +398,19 @@ public class MenuScreen extends Screen {
             if (editing == INVENTORY) drawInventory(context, client);
             if (editing == POTIONS) drawPotions(context, client, true);
             if (editing == ARMOR) drawArmor(context, client, true);
+            if (editing == CPS) drawCps(context, client);
+            if (editing == HOUR) drawHour(context, client);
         }
     }
 
-    private void toggleBox(DrawContext context, HudItem e, int y, int w) {
-        box(context, 10, y, w - 20, 20, e.on ? THEMES[color][1] : THEMES[color][2],
+    private void toggleBox(DrawContext context, HudItem e, int x, int y, int w) {
+        box(context, x, y, w, 20, e.on ? THEMES[color][1] : THEMES[color][2],
                 e.name + (e.on ? ": ON" : ": OFF"));
     }
 
     // lewy przycisk włącza, prawy otwiera ustawienia
-    private boolean clickItem(HudItem e, double mx, double my, int y, int button) {
-        if (!inside(mx, my, 10, y, panelWidth() - 20, 20)) return false;
+    private boolean clickItem(HudItem e, double mx, double my, int x, int y, int w, int button) {
+        if (!inside(mx, my, x, y, w, 20)) return false;
         if (button == 0) e.on = !e.on;
         if (button == 1) editing = e;
         return true;
@@ -342,6 +436,44 @@ public class MenuScreen extends Screen {
         return true;
     }
 
+    private boolean clickView(double mx, double my) {
+        int w = panelWidth();
+        int half = (w - 24) / 2;
+        int right = 14 + half;
+        if (inside(mx, my, 10, 46, w - 20, 20)) editingView = false;
+        else if (inside(mx, my, 10, 68, half, 20)) ViewModel.size = Math.max(0.2f, ViewModel.size - 0.1f);
+        else if (inside(mx, my, right, 68, half, 20)) ViewModel.size = Math.min(3.0f, ViewModel.size + 0.1f);
+        else if (inside(mx, my, 10, 90, half, 20)) ViewModel.x -= 0.05f;
+        else if (inside(mx, my, right, 90, half, 20)) ViewModel.x += 0.05f;
+        else if (inside(mx, my, 10, 112, half, 20)) ViewModel.y -= 0.05f;
+        else if (inside(mx, my, right, 112, half, 20)) ViewModel.y += 0.05f;
+        else if (inside(mx, my, 10, 134, half, 20)) ViewModel.z -= 0.05f;
+        else if (inside(mx, my, right, 134, half, 20)) ViewModel.z += 0.05f;
+        else if (inside(mx, my, 10, 156, w - 20, 20)) {
+            ViewModel.x = 0;
+            ViewModel.y = 0;
+            ViewModel.z = 0;
+            ViewModel.size = 1.0f;
+        } else return false;
+        return true;
+    }
+
+    private boolean clickBrightness(double mx, double my) {
+        int w = panelWidth();
+        int half = (w - 24) / 2;
+        int right = 14 + half;
+        int value = brightness;
+        if (inside(mx, my, 10, 46, w - 20, 20)) editingBrightness = false;
+        else if (inside(mx, my, 10, 68, half, 20)) value -= 10;
+        else if (inside(mx, my, right, 68, half, 20)) value += 10;
+        else if (inside(mx, my, 10, 90, half, 20)) value -= 1;
+        else if (inside(mx, my, right, 90, half, 20)) value += 1;
+        else if (inside(mx, my, 10, 112, w - 20, 20)) value = 100;
+        else return false;
+        brightness = Math.max(1, Math.min(200, value));
+        return true;
+    }
+
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         double mx = (mouseX - left()) / scale();
@@ -357,11 +489,15 @@ public class MenuScreen extends Screen {
                 selected = i;
                 colorsOpen = false;
                 editing = null;
+                editingView = false;
+                editingBrightness = false;
                 return true;
             }
         }
-        if (editing != null) {
-            if (button == 0 && clickSettings(mx, my)) return true;
+        if (editing != null || editingView || editingBrightness) {
+            boolean used = button == 0 && (editing != null ? clickSettings(mx, my)
+                    : editingView ? clickView(mx, my) : clickBrightness(mx, my));
+            if (used) return true;
             return super.mouseClicked(mouseX, mouseY, button);
         }
         if (selected == 0) {
@@ -374,28 +510,42 @@ public class MenuScreen extends Screen {
                 y += 22;
             }
         }
+        int half = (w - 24) / 2;
+        int right = 14 + half;
         if (selected == GAME) {
             for (int i = 0; i < STATS.length; i++) {
-                if (button == 0 && inside(mx, my, 10, 46 + i * 22, w - 20, 20)) {
+                if (button == 0 && inside(mx, my, 10, 46 + i * 22, half, 20)) {
                     statOn[i] = !statOn[i];
                     return true;
                 }
             }
+            if (inside(mx, my, right, 68, half, 20)) {
+                if (button == 0) ViewModel.enabled = !ViewModel.enabled;
+                if (button == 1) {
+                    editingView = true;
+                    ViewModel.enabled = true; // żeby zmiany było widać
+                }
+                return true;
+            }
+            if (clickItem(POTIONS, mx, my, 10, 112, half, button)) return true;
+            if (clickItem(ARMOR, mx, my, right, 46, half, button)) return true;
+            if (clickItem(CPS, mx, my, right, 90, half, button)) return true;
+            if (clickItem(HOUR, mx, my, right, 112, half, button)) return true;
         }
-        if (selected == GAME) {
-            if (clickItem(POTIONS, mx, my, 112, button)) return true;
-            if (clickItem(ARMOR, mx, my, 134, button)) return true;
-        }
-        if (selected == HUD && clickItem(INVENTORY, mx, my, 46, button)) return true;
+        if (selected == HUD && clickItem(INVENTORY, mx, my, 10, 46, w - 20, button)) return true;
         if (selected == VISUALS) {
             // prawy przycisk rozwija i zwija listę
-            if (button == 1 && inside(mx, my, 10, 46, w - 20, 20)) {
+            if (button == 1 && inside(mx, my, 10, 46, half, 20)) {
                 colorsOpen = !colorsOpen;
+                return true;
+            }
+            if (inside(mx, my, right, 46, half, 20)) {
+                editingBrightness = true;
                 return true;
             }
             if (button == 0 && colorsOpen) {
                 for (int i = 0; i < COLOR_NAMES.length; i++) {
-                    if (inside(mx, my, 24, 68 + i * 22, w - 48, 20)) {
+                    if (inside(mx, my, 10, 68 + i * 22, half, 20)) {
                         color = i;
                         return true;
                     }
