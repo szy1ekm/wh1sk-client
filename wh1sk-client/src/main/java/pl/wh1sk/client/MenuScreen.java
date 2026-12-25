@@ -431,10 +431,7 @@ public class MenuScreen extends Screen {
     }
 
     private void box(DrawContext context, int x, int y, int w, int h, int fill, String label) {
-        int shaded = shade(fill);
-        context.fill(x, y, x + w, y + h, shaded);
-        context.drawText(textRenderer, label, x + (w - textRenderer.getWidth(label)) / 2,
-                y + (h - 8) / 2, textColor(shaded), false);
+        Gui.button(context, textRenderer, x, y, w, h, shade(fill), label);
     }
 
     private static boolean inside(double mx, double my, int x, int y, int w, int h) {
@@ -451,8 +448,8 @@ public class MenuScreen extends Screen {
         context.getMatrices().translate(left(), top(), 0);
         context.getMatrices().scale(scale(), scale(), 1);
 
-        context.fill(0, 0, w, panelHeight(), shade(theme[0]));
-        box(context, 0, 0, w, 22, theme[1], title.getString());
+        Gui.mouse((mouseX - left()) / scale(), (mouseY - top()) / scale());
+        Gui.panel(context, textRenderer, w, panelHeight(), shade(theme[0]), shade(theme[1]), title.getString());
 
         for (int i = 0; i < CATEGORIES.length; i++) {
             box(context, tabX(i), 27, TAB_WIDTH, 13, i == selected ? theme[1] : theme[2], CATEGORIES[i]);
