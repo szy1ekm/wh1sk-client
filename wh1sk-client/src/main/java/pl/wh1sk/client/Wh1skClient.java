@@ -27,5 +27,6 @@ public class Wh1skClient implements ClientModInitializer {
                 if (module.isEnabled()) module.onTick(client);
             }
         });
+        MenuScreen.initConfig();
     }
 }
