@@ -4,6 +4,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.network.PlayerListEntry;
+import net.minecraft.item.ItemStack;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.text.Text;
 import pl.wh1sk.client.module.Module;
@@ -14,6 +15,13 @@ public class MenuScreen extends Screen {
     private static final int GAME = 1;
     private static final int VISUALS = 2;
     private static final int TAB_WIDTH = 60;
+    private static final int HUD = 3;
+
+    private static boolean inventoryOn = false;
+    private static float invScale = 1.0f;
+    private static int invX = 0; // przesunięcie od miejsca nad hotbarem
+    private static int invY = 0;
+    private boolean inventoryOpen = false;
 
     private static final String[] STATS = {"FPS", "Ping", "TPS"};
     private static final boolean[] statOn = new boolean[STATS.length];
@@ -49,6 +57,7 @@ public class MenuScreen extends Screen {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.world == null || client.player == null || client.options.hudHidden) return;
         updateTps(client);
+        if (inventoryOn) drawInventory(context, client);
         int y = 5;
         for (int i = 0; i < STATS.length; i++) {
             if (!statOn[i]) continue;
@@ -65,6 +74,30 @@ public class MenuScreen extends Screen {
             context.drawTextWithShadow(client.textRenderer, STATS[i] + ": " + value, 5, y, 0xFFFFFFFF);
             y += 11;
         }
+    }
+
+    // 3 rzędy ekwipunku (sloty 9-35) nad paskiem z itemami
+    private static void drawInventory(DrawContext context, MinecraftClient client) {
+        if (client.player == null) return;
+        int screenW = context.getScaledWindowWidth();
+        int screenH = context.getScaledWindowHeight();
+        float x = (screenW - 162 * invScale) / 2 + invX;
+        float y = screenH - 60 - 54 * invScale + invY;
+        x = Math.max(0, Math.min(x, screenW - 162 * invScale));
+        y = Math.max(0, Math.min(y, screenH - 54 * invScale));
+
+        context.getMatrices().push();
+        context.getMatrices().translate(x, y, 0);
+        context.getMatrices().scale(invScale, invScale, 1);
+        for (int i = 0; i < 27; i++) {
+            int sx = (i % 9) * 18;
+            int sy = (i / 9) * 18;
+            context.fill(sx, sy, sx + 17, sy + 17, 0x90000000);
+            ItemStack stack = client.player.getInventory().getStack(9 + i);
+            context.drawItem(stack, sx, sy);
+            context.drawStackOverlay(client.textRenderer, stack, sx, sy);
+        }
+        context.getMatrices().pop();
     }
 
     // przybliżone TPS: ile ticków świata minęło przez około 5 sekund
@@ -157,6 +190,21 @@ public class MenuScreen extends Screen {
                 box(context, 10, y + i * 22, w - 20, 20, statOn[i] ? theme[1] : theme[2], label);
             }
         }
+        if (selected == HUD) {
+            box(context, 10, y, w - 20, 20, inventoryOn ? theme[1] : theme[2],
+                    "Inventory" + (inventoryOn ? ": ON" : ": OFF"));
+            if (inventoryOpen) {
+                int half = (w - 24) / 2;
+                int right = 14 + half;
+                box(context, 10, 68, half, 20, theme[2], "Mniejsze (-)");
+                box(context, right, 68, half, 20, theme[2], "Większe (+) " + Math.round(invScale * 100) + "%");
+                box(context, 10, 90, half, 20, theme[2], "W lewo");
+                box(context, right, 90, half, 20, theme[2], "W prawo");
+                box(context, 10, 112, half, 20, theme[2], "W górę");
+                box(context, right, 112, half, 20, theme[2], "W dół");
+                box(context, 10, 134, w - 20, 20, theme[2], "Reset");
+            }
+        }
         if (selected == VISUALS) {
             box(context, 10, y, w - 20, 20, theme[2], "Kolor: " + COLOR_NAMES[color]);
             if (colorsOpen) {
@@ -165,12 +213,17 @@ public class MenuScreen extends Screen {
                     box(context, 24, y, w - 48, 20, i == color ? theme[1] : theme[2], COLOR_NAMES[i]);
                 }
             }
-        } else if (selected != GAME && (selected != 0 || ModuleManager.MODULES.isEmpty())) {
+        } else if (selected != HUD && selected != GAME && (selected != 0 || ModuleManager.MODULES.isEmpty())) {
             context.drawText(textRenderer, "Brak modułów", (w - textRenderer.getWidth("Brak modułów")) / 2,
                     panelHeight() / 2, theme[3], false);
         }
 
         context.getMatrices().pop();
+
+        // podgląd w czasie ustawiania
+        if (selected == HUD && inventoryOpen && client != null) {
+            drawInventory(context, client);
+        }
     }
 
     @Override
@@ -206,6 +259,29 @@ public class MenuScreen extends Screen {
                     statOn[i] = !statOn[i];
                     return true;
                 }
+            }
+        }
+        if (selected == HUD) {
+            if (inside(mx, my, 10, 46, w - 20, 20)) {
+                if (button == 0) inventoryOn = !inventoryOn;
+                if (button == 1) inventoryOpen = !inventoryOpen;
+                return true;
+            }
+            if (button == 0 && inventoryOpen) {
+                int half = (w - 24) / 2;
+                int right = 14 + half;
+                if (inside(mx, my, 10, 68, half, 20)) invScale = Math.max(0.5f, invScale - 0.1f);
+                else if (inside(mx, my, right, 68, half, 20)) invScale = Math.min(2.0f, invScale + 0.1f);
+                else if (inside(mx, my, 10, 90, half, 20)) invX -= 10;
+                else if (inside(mx, my, right, 90, half, 20)) invX += 10;
+                else if (inside(mx, my, 10, 112, half, 20)) invY -= 10;
+                else if (inside(mx, my, right, 112, half, 20)) invY += 10;
+                else if (inside(mx, my, 10, 134, w - 20, 20)) {
+                    invScale = 1.0f;
+                    invX = 0;
+                    invY = 0;
+                } else return super.mouseClicked(mouseX, mouseY, button);
+                return true;
             }
         }
         if (selected == VISUALS) {
