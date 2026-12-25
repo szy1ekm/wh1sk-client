@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "wh1sk",
+  "version": "${version}",
+  "name": "WH1SK CLIENT",
+  "description": "Mod menu WH1SK CLIENT (klawisz P)",
+  "environment": "client",
+  "entrypoints": { "client": ["pl.wh1sk.client.Wh1skClient"] },
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "1.21.4",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
