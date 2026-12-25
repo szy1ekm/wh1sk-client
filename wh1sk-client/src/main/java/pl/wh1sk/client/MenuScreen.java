@@ -2,7 +2,6 @@ package pl.wh1sk.client;
 
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.text.Text;
 import pl.wh1sk.client.module.Module;
 import pl.wh1sk.client.module.ModuleManager;
@@ -10,39 +9,74 @@ import pl.wh1sk.client.module.ModuleManager;
 public class MenuScreen extends Screen {
     private static final int WIDTH = 220;
     private static final int HEIGHT = 180;
+    private static final float SCALE = 2.0f; // powiększenie GUI
 
     public MenuScreen() {
         super(Text.literal("MEDUZA CLIENT"));
     }
 
-    @Override
-    protected void init() {
-        int x = (width - WIDTH) / 2;
-        int y = (height - HEIGHT) / 2 + 30;
-        for (Module module : ModuleManager.MODULES) {
-            addDrawableChild(ButtonWidget.builder(label(module), button -> {
-                module.toggle();
-                button.setMessage(label(module));
-            }).dimensions(x + 10, y, WIDTH - 20, 20).build());
-            y += 24;
-        }
+    // 2x, ale mniej, jeśli okno jest za małe
+    private float scale() {
+        return Math.min(SCALE, Math.min(width / (float) WIDTH, height / (float) HEIGHT));
     }
 
-    private static Text label(Module module) {
-        return Text.literal(module.getName() + (module.isEnabled() ? ": ON" : ": OFF"));
+    private float left() {
+        return (width - WIDTH * scale()) / 2;
+    }
+
+    private float top() {
+        return (height - HEIGHT * scale()) / 2;
     }
 
     @Override
     public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
         super.renderBackground(context, mouseX, mouseY, delta);
-        int x = (width - WIDTH) / 2;
-        int y = (height - HEIGHT) / 2;
-        context.fill(x, y, x + WIDTH, y + HEIGHT, 0xE0101018);
-        context.fill(x, y, x + WIDTH, y + 22, 0xFF6A2CF5);
-        context.drawCenteredTextWithShadow(textRenderer, title, width / 2, y + 7, 0xFFFFFFFF);
-        if (ModuleManager.MODULES.isEmpty()) {
-            context.drawCenteredTextWithShadow(textRenderer, "Brak modułów", width / 2, y + HEIGHT / 2, 0xFF888888);
+        double mx = (mouseX - left()) / scale();
+        double my = (mouseY - top()) / scale();
+
+        context.getMatrices().push();
+        context.getMatrices().translate(left(), top(), 0);
+        context.getMatrices().scale(scale(), scale(), 1);
+
+        // tło i nagłówek
+        context.fill(0, 0, WIDTH, HEIGHT, 0xE0200808);
+        context.fill(0, 0, WIDTH, 22, 0xFFC01818);
+        context.drawCenteredTextWithShadow(textRenderer, title, WIDTH / 2, 7, 0xFFFFFFFF);
+
+        // kategoria
+        context.fill(10, 27, WIDTH - 10, 41, 0xFF7A1010);
+        context.drawCenteredTextWithShadow(textRenderer, "Ogólne", WIDTH / 2, 30, 0xFFFFFFFF);
+
+        // moduły
+        int y = 46;
+        for (Module module : ModuleManager.MODULES) {
+            boolean hover = mx >= 10 && mx < WIDTH - 10 && my >= y && my < y + 20;
+            int color = module.isEnabled() ? 0xFFE02828 : (hover ? 0xFF5A1818 : 0xFF3A1010);
+            context.fill(10, y, WIDTH - 10, y + 20, color);
+            String label = module.getName() + (module.isEnabled() ? ": ON" : ": OFF");
+            context.drawCenteredTextWithShadow(textRenderer, label, WIDTH / 2, y + 6, 0xFFFFFFFF);
+            y += 22;
         }
+        if (ModuleManager.MODULES.isEmpty()) {
+            context.drawCenteredTextWithShadow(textRenderer, "Brak modułów", WIDTH / 2, HEIGHT / 2 + 10, 0xFFBB8888);
+        }
+
+        context.getMatrices().pop();
+    }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        double mx = (mouseX - left()) / scale();
+        double my = (mouseY - top()) / scale();
+        int y = 46;
+        for (Module module : ModuleManager.MODULES) {
+            if (button == 0 && mx >= 10 && mx < WIDTH - 10 && my >= y && my < y + 20) {
+                module.toggle();
+                return true;
+            }
+            y += 22;
+        }
+        return super.mouseClicked(mouseX, mouseY, button);
     }
 
     @Override
@@ -58,4 +92,3 @@ public class MenuScreen extends Screen {
     public boolean shouldPause() {
         return false;
     }
-}
