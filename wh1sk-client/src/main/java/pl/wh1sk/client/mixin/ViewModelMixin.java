@@ -10,6 +10,7 @@ import net.minecraft.util.Hand;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import pl.wh1sk.client.ViewModel;
 
@@ -21,11 +22,13 @@ public class ViewModelMixin {
                                VertexConsumerProvider vertexConsumers, int light, CallbackInfo ci) {
         matrices.push();
         if (!ViewModel.enabled) return;
-        Arm arm = hand == Hand.MAIN_HAND ? player.getMainArm() : player.getMainArm().getOpposite();
-        float side = arm == Arm.RIGHT ? 1 : -1;
-        matrices.translate(ViewModel.x + 0.56f * side, ViewModel.y - 0.52f, ViewModel.z - 0.72f);
+
+        Arm arm = hand == Hand.MAIN_HAND ? ViewModel.arm(player) : ViewModel.arm(player).getOpposite();
+        float side = arm == Arm.RIGHT ? 1.0f : -1.0f;
+
+        matrices.translate(side * 0.56f + ViewModel.x, ViewModel.y - 0.52f, ViewModel.z - 0.72f);
         matrices.scale(ViewModel.size, ViewModel.size, ViewModel.size);
-        matrices.translate(-0.56f * side, 0.52f, 0.72f);
+        matrices.translate(side * -0.56f, 0.52f, 0.72f);
     }
 
     @Inject(method = "renderFirstPersonItem", at = @At("RETURN"))
@@ -33,5 +36,12 @@ public class ViewModelMixin {
                               float swingProgress, ItemStack item, float equipProgress, MatrixStack matrices,
                               VertexConsumerProvider vertexConsumers, int light, CallbackInfo ci) {
         matrices.pop();
+    }
+
+    // przełącza rękę przy samym rysowaniu przedmiotu
+    @Redirect(method = "renderFirstPersonItem", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/network/AbstractClientPlayerEntity;getMainArm()Lnet/minecraft/util/Arm;"))
+    private Arm wh1sk$arm(AbstractClientPlayerEntity player) {
+        return ViewModel.arm(player);
     }
 }
