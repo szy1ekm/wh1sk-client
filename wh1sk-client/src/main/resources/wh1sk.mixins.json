@@ -4,8 +4,7 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "ViewModelMixin",
-    "HotbarGlowMixin",
-    "SlotGlowMixin"
+    "HandGlowMixin"
   ],
   "injectors": {
     "defaultRequire": 1
