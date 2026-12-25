@@ -1,7 +1,11 @@
 package pl.wh1sk.client;
 
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.text.Style;
+import net.minecraft.text.Text;
+import net.minecraft.util.Identifier;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -53,10 +57,8 @@ public class Gui {
             round(context, -i, -i + 2, w + 2 * i, h + 2 * i, 12 + i, 0x14000000);
         }
         round(context, 0, 0, w, h, 12, background);
-        for (int row = 0; row < 22; row++) { // pasek tytułu z okrągłymi rogami
-            int in = inset(row, 1000, 12);
-            context.fill(in, row, w - in, row + 1, mix(accent, 0xFF000000, 0.45f * row / 22));
-        }
+        // pasek tytułu: okrągły u góry, prosty na dole
+        shape(context, 0, 0, w, 22, 11, accent, mix(accent, 0xFF000000, 0.45f), false);
 
         // ruszająca się, mieniąca linia pod tytułem
         long time = System.currentTimeMillis();
@@ -65,7 +67,8 @@ public class Gui {
             context.fill(x, 22, Math.min(x + 2, w - 2), 24, mix(accent, 0xFFFFFFFF, wave));
         }
 
-        context.drawText(text, title, (w - text.getWidth(title)) / 2, 8, readable(accent), !isLight(accent));
+        Text heading = smooth(title);
+        context.drawText(text, heading, (w - text.getWidth(heading)) / 2, 7, readable(accent), false);
     }
 
     public static void button(DrawContext context, TextRenderer text, int x, int y, int w, int h,
@@ -109,38 +112,64 @@ public class Gui {
         boolean on = label.endsWith(": ON");
         boolean off = label.endsWith(": OFF");
         int textY = y + (h - 8) / 2;
-        boolean shadow = !isLight(fill);
 
         if (on || off) { // nazwa po lewej, przełącznik po prawej
             String name = label.substring(0, label.lastIndexOf(':'));
-            context.drawText(text, name, x + 7, textY, fade(readable(fill), p), shadow);
+            context.drawText(text, smooth(name), x + 9, textY, fade(readable(fill), p), false);
             int sx = x + w - 25;
             int sy = y + (h - 10) / 2;
             round(context, sx, sy, 20, 10, fade(mix(0xFF55555F, 0xFF35C759, a[4]), p));
             int knob = sx + 1 + Math.round(10 * a[4]);
             round(context, knob, sy + 1, 8, 8, fade(0xFFFFFFFF, p));
         } else {
-            context.drawText(text, label, x + (w - text.getWidth(label)) / 2, textY, fade(readable(fill), p), shadow);
+            Text styled = smooth(label);
+            context.drawText(text, styled, x + (w - text.getWidth(styled)) / 2, textY, fade(readable(fill), p), false);
         }
+    }
+
+    // gładka czcionka z assets/wh1sk/font
+    private static final Identifier FONT = Identifier.of("wh1sk", "smooth");
+
+    private static Text smooth(String value) {
+        return Text.literal(value).setStyle(Style.EMPTY.withFont(FONT));
     }
 
     // w pełni okrągłe końce
     private static void round(DrawContext context, int x, int y, int w, int h, int color) {
-        round(context, x, y, w, h, h / 2, color);
+        shape(context, x, y, w, h, h / 2f, color, color, true);
     }
 
-    // prostokąt z rogami o promieniu r, rysowany linijka po linijce
     private static void round(DrawContext context, int x, int y, int w, int h, int r, int color) {
-        for (int row = 0; row < h; row++) {
-            int in = inset(row, h, r);
-            context.fill(x + in, y + row, x + w - in, y + row + 1, color);
-        }
+        shape(context, x, y, w, h, r, color, color, true);
     }
 
-    // o ile skrócić linijkę, żeby róg był okrągły
-    private static int inset(int row, int h, int r) {
-        double d = r - Math.min(row, h - 1 - row) - 0.5;
-        return d <= 0 ? 0 : (int) Math.round(r - Math.sqrt(r * r - d * d));
+    // rysuje w prawdziwych pikselach ekranu i wygładza brzegi
+    private static void shape(DrawContext context, int x, int y, int w, int h, float r,
+                              int top, int bottom, boolean roundBottom) {
+        float f = (float) MinecraftClient.getInstance().getWindow().getScaleFactor()
+                * context.getMatrices().peek().getPositionMatrix().m00();
+        int width = Math.round(w * f);
+        int height = Math.round(h * f);
+        float radius = Math.min(r * f, Math.min(width / 2f, roundBottom ? height / 2f : height));
+
+        context.getMatrices().push();
+        context.getMatrices().translate((float) x, (float) y, 0f);
+        context.getMatrices().scale(1 / f, 1 / f, 1f);
+        for (int row = 0; row < height; row++) {
+            int edge = roundBottom ? Math.min(row, height - 1 - row) : row;
+            float d = radius - edge - 0.5f;
+            float in = d <= 0 ? 0 : radius - (float) Math.sqrt(Math.max(0, radius * radius - d * d));
+            int full = (int) Math.ceil(in);
+            int color = top == bottom ? top : mix(top, bottom, (float) row / height);
+            context.fill(full, row, width - full, row + 1, color);
+            float part = full - in; // półprzezroczysty piksel na łuku
+            if (part > 0.02f) {
+                int soft = (Math.round((color >>> 24) * part) << 24) | (color & 0xFFFFFF);
+                context.fill(full - 1, row, full, row + 1, soft);
+                context.fill(width - full, row, width - full + 1, row + 1, soft);
+            }
+        }
+        context.getMatrices().pop();
     }
 
     private static int mix(int a, int b, float t) {
