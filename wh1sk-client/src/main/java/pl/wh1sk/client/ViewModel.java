@@ -13,6 +13,16 @@ public class ViewModel {
     public static int hand = 0; // 0 = z gry, 1 = prawa, 2 = lewa
     public static final String[] HANDS = {"Z gry", "Prawa", "Lewa"};
 
+    // na którą rękę działają X/Y/Z i rozmiar: 0 = obie, 1 = tylko prawa, 2 = tylko lewa
+    public static int side = 0;
+    public static final String[] SIDES = {"obie", "tylko prawa", "tylko lewa"};
+
+    public static boolean applies(Arm arm) {
+        if (side == 1) return arm == Arm.RIGHT;
+        if (side == 2) return arm == Arm.LEFT;
+        return true;
+    }
+
     // ręka, w której mod pokazuje przedmiot
     public static Arm arm(PlayerEntity player) {
         if (enabled && hand == 1) return Arm.RIGHT;
