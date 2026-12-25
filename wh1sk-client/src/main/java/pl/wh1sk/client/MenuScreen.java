@@ -12,7 +12,7 @@ public class MenuScreen extends Screen {
     private static final int HEIGHT = 180;
 
     public MenuScreen() {
-        super(Text.literal("WH1SK CLIENT"));
+        super(Text.literal("MEDUZA CLIENT"));
     }
 
     @Override
