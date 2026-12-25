@@ -14,7 +14,6 @@ public class Glow {
     public static int style = 0;
     public static final String[] STYLES = {"Glow (zielono-żółty)", "Sapphire (niebiesko-fioletowy)",
             "Emerald (ciemno i jaśniej zielony)"};
-    // dla każdego stylu: dwa kolory, między którymi przechodzi glow
     private static final int[][] COLORS = {
             {0x55FF55, 0xFFFF55},
             {0x2E6BFF, 0xA040FF},
@@ -53,7 +52,6 @@ public class Glow {
             if (method.isDefault()) return InvocationHandler.invokeDefault(proxy, method, args);
 
             Class<?>[] p = method.getParameterTypes();
-            // color(r, g, b, a): mieszamy z kolorem glow
             if (p.length == 4 && p[0] == int.class && p[1] == int.class
                     && p[2] == int.class && p[3] == int.class) {
                 args = args.clone();
