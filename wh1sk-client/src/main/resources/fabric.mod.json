@@ -1,10 +1,11 @@
 {
   "schemaVersion": 1,
   "id": "wh1sk",
-  "version": "${version}",
-  "name": "WH1SK CLIENT",
-  "description": "Mod menu WH1SK CLIENT (klawisz P)",
+  "version": "1.0.0",
+  "name": "MEDUZA CLIENT",
+  "description": "Mod menu MEDUZA CLIENT (klawisz P)",
   "environment": "client",
+  "mixins": ["wh1sk.mixins.json"],
   "entrypoints": { "client": ["pl.wh1sk.client.Wh1skClient"] },
   "depends": {
     "fabricloader": ">=0.16.0",
