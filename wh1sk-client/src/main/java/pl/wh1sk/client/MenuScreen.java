@@ -7,73 +7,102 @@ import pl.wh1sk.client.module.Module;
 import pl.wh1sk.client.module.ModuleManager;
 
 public class MenuScreen extends Screen {
-    private static final int WIDTH = 320;
-    private static final int HEIGHT = 180;
-    private static final float SCALE = 2.0f; // powiększenie GUI
+    private static final String[] CATEGORIES = {"Main", "Game", "Visuals", "HUD"};
+    private static final int VISUALS = 2;
 
-    // pozycja po przesunięciu (zapamiętana do wyłączenia gry)
+    private static final String[] COLOR_NAMES = {"Czerwony", "Czarny", "Biały", "Różowy", "Niebieski"};
+    // dla każdego koloru: tło, pasek/aktywny, przycisk, tekst
+    private static final int[][] THEMES = {
+            {0xE0200808, 0xFFC01818, 0xFF6A1010, 0xFFFFFFFF},
+            {0xF0050505, 0xFF404040, 0xFF1C1C1C, 0xFFFFFFFF},
+            {0xF0F4F4F4, 0xFFFFFFFF, 0xFFCFCFCF, 0xFF101010},
+            {0xE0300A20, 0xFFE8489C, 0xFF8A2A5E, 0xFFFFFFFF},
+            {0xE0081028, 0xFF1F5FD0, 0xFF12306A, 0xFFFFFFFF},
+    };
+
+    // zapamiętane do wyłączenia gry
+    private static int color = 0;
+    private static int selected = 0;
     private static float offsetX = 0;
     private static float offsetY = 0;
-    private boolean dragging = false;
 
-    private static final String[] CATEGORIES = {"Main", "Game", "Visuals", "HUD"};
-    private static int selected = 0;
+    private boolean colorsOpen = false;
+    private boolean dragging = false;
 
     public MenuScreen() {
         super(Text.literal("MEDUZA CLIENT"));
     }
 
-    // 2x, ale mniej, jeśli okno jest za małe
+    // wielkość tekstu i przycisków (max 2x)
     private float scale() {
-        return Math.min(SCALE, Math.min(width / (float) WIDTH, height / (float) HEIGHT));
+        return Math.min(2.0f, Math.min(width * 0.92f / 320, height * 0.9f / 180));
+    }
+
+    // okno zajmuje prawie cały ekran
+    private int panelWidth() {
+        return (int) (width * 0.92f / scale());
+    }
+
+    private int panelHeight() {
+        return (int) (height * 0.9f / scale());
     }
 
     private float left() {
-        float x = (width - WIDTH * scale()) / 2 + offsetX;
-        // kawałek okna zawsze zostaje na ekranie
-        return Math.max(40 - WIDTH * scale(), Math.min(x, width - 40));
+        float x = (width - panelWidth() * scale()) / 2 + offsetX;
+        return Math.max(40 - panelWidth() * scale(), Math.min(x, width - 40));
     }
 
     private float top() {
-        float y = (height - HEIGHT * scale()) / 2 + offsetY;
+        float y = (height - panelHeight() * scale()) / 2 + offsetY;
         return Math.max(0, Math.min(y, height - 22 * scale()));
+    }
+
+    private void box(DrawContext context, int x, int y, int w, int h, int fill, String label) {
+        context.fill(x, y, x + w, y + h, fill);
+        context.drawText(textRenderer, label, x + (w - textRenderer.getWidth(label)) / 2,
+                y + (h - 8) / 2, THEMES[color][3], false);
+    }
+
+    private static boolean inside(double mx, double my, int x, int y, int w, int h) {
+        return mx >= x && mx < x + w && my >= y && my < y + h;
     }
 
     @Override
     public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
         super.renderBackground(context, mouseX, mouseY, delta);
-        double mx = (mouseX - left()) / scale();
-        double my = (mouseY - top()) / scale();
+        int[] theme = THEMES[color];
+        int w = panelWidth();
 
         context.getMatrices().push();
         context.getMatrices().translate(left(), top(), 0);
         context.getMatrices().scale(scale(), scale(), 1);
 
-        // tło i nagłówek
-        context.fill(0, 0, WIDTH, HEIGHT, 0xE0200808);
-        context.fill(0, 0, WIDTH, 22, 0xFFC01818);
-        context.drawCenteredTextWithShadow(textRenderer, title, WIDTH / 2, 7, 0xFFFFFFFF);
+        context.fill(0, 0, w, panelHeight(), theme[0]);
+        box(context, 0, 0, w, 22, theme[1], title.getString());
 
-        // kategorie obok siebie
         for (int i = 0; i < CATEGORIES.length; i++) {
-            int cx = 8 + i * 56; // szerokość 50 + odstęp 6
-            context.fill(cx, 27, cx + 50, 40, i == selected ? 0xFFE02828 : 0xFF6A1010);
-            context.drawCenteredTextWithShadow(textRenderer, CATEGORIES[i], cx + 25, 30, 0xFFFFFFFF);
+            box(context, 8 + i * 56, 27, 50, 13, i == selected ? theme[1] : theme[2], CATEGORIES[i]);
         }
 
-        // moduły
         int y = 46;
-        for (Module module : ModuleManager.MODULES) {
-            if (selected != 0) break; // na razie moduły są tylko w Main
-            boolean hover = mx >= 10 && mx < WIDTH - 10 && my >= y && my < y + 20;
-            int color = module.isEnabled() ? 0xFFE02828 : (hover ? 0xFF5A1818 : 0xFF3A1010);
-            context.fill(10, y, WIDTH - 10, y + 20, color);
-            String label = module.getName() + (module.isEnabled() ? ": ON" : ": OFF");
-            context.drawCenteredTextWithShadow(textRenderer, label, WIDTH / 2, y + 6, 0xFFFFFFFF);
-            y += 22;
+        if (selected == 0) {
+            for (Module module : ModuleManager.MODULES) {
+                String label = module.getName() + (module.isEnabled() ? ": ON" : ": OFF");
+                box(context, 10, y, w - 20, 20, module.isEnabled() ? theme[1] : theme[2], label);
+                y += 22;
+            }
         }
-        if (selected != 0 || ModuleManager.MODULES.isEmpty()) {
-            context.drawCenteredTextWithShadow(textRenderer, "Brak modułów", WIDTH / 2, HEIGHT / 2 + 10, 0xFFBB8888);
+        if (selected == VISUALS) {
+            box(context, 10, y, w - 20, 20, theme[2], "Kolor: " + COLOR_NAMES[color]);
+            if (colorsOpen) {
+                for (int i = 0; i < COLOR_NAMES.length; i++) {
+                    y += 22;
+                    box(context, 24, y, w - 48, 20, i == color ? theme[1] : theme[2], COLOR_NAMES[i]);
+                }
+            }
+        } else if (selected != 0 || ModuleManager.MODULES.isEmpty()) {
+            context.drawText(textRenderer, "Brak modułów", (w - textRenderer.getWidth("Brak modułów")) / 2,
+                    panelHeight() / 2, theme[3], false);
         }
 
         context.getMatrices().pop();
@@ -83,27 +112,43 @@ public class MenuScreen extends Screen {
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         double mx = (mouseX - left()) / scale();
         double my = (mouseY - top()) / scale();
-        // złapanie za nagłówek
-        if (button == 0 && mx >= 0 && mx < WIDTH && my >= 0 && my < 22) {
+        int w = panelWidth();
+
+        if (button == 0 && inside(mx, my, 0, 0, w, 22)) {
             dragging = true;
             return true;
         }
-        // kliknięcie w kategorię
         for (int i = 0; i < CATEGORIES.length; i++) {
-            int cx = 8 + i * 56;
-            if (button == 0 && mx >= cx && mx < cx + 50 && my >= 27 && my < 40) {
+            if (button == 0 && inside(mx, my, 8 + i * 56, 27, 50, 13)) {
                 selected = i;
+                colorsOpen = false;
                 return true;
             }
         }
-        int y = 46;
-        for (Module module : ModuleManager.MODULES) {
-            if (selected != 0) break;
-            if (button == 0 && mx >= 10 && mx < WIDTH - 10 && my >= y && my < y + 20) {
-                module.toggle();
+        if (selected == 0) {
+            int y = 46;
+            for (Module module : ModuleManager.MODULES) {
+                if (button == 0 && inside(mx, my, 10, y, w - 20, 20)) {
+                    module.toggle();
+                    return true;
+                }
+                y += 22;
+            }
+        }
+        if (selected == VISUALS) {
+            // prawy przycisk rozwija i zwija listę
+            if (button == 1 && inside(mx, my, 10, 46, w - 20, 20)) {
+                colorsOpen = !colorsOpen;
                 return true;
             }
-            y += 22;
+            if (button == 0 && colorsOpen) {
+                for (int i = 0; i < COLOR_NAMES.length; i++) {
+                    if (inside(mx, my, 24, 68 + i * 22, w - 48, 20)) {
+                        color = i;
+                        return true;
+                    }
+                }
+            }
         }
         return super.mouseClicked(mouseX, mouseY, button);
     }
@@ -111,11 +156,10 @@ public class MenuScreen extends Screen {
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY) {
         if (dragging) {
-            // liczone od faktycznej pozycji, żeby nie "uciekało" za krawędź
             float x = left() + (float) deltaX;
             float y = top() + (float) deltaY;
-            offsetX = x - (width - WIDTH * scale()) / 2;
-            offsetY = y - (height - HEIGHT * scale()) / 2;
+            offsetX = x - (width - panelWidth() * scale()) / 2;
+            offsetY = y - (height - panelHeight() * scale()) / 2;
             return true;
         }
         return super.mouseDragged(mouseX, mouseY, button, deltaX, deltaY);
