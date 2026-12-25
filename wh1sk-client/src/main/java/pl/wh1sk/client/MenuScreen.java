@@ -1,6 +1,9 @@
 package pl.wh1sk.client;
 
+import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.network.PlayerListEntry;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.text.Text;
 import pl.wh1sk.client.module.Module;
@@ -8,7 +11,20 @@ import pl.wh1sk.client.module.ModuleManager;
 
 public class MenuScreen extends Screen {
     private static final String[] CATEGORIES = {"Main", "Game", "Visuals", "HUD"};
+    private static final int GAME = 1;
     private static final int VISUALS = 2;
+    private static final int TAB_WIDTH = 60;
+
+    private static final String[] STATS = {"FPS", "Ping", "TPS"};
+    private static final boolean[] statOn = new boolean[STATS.length];
+    private static long sampleTime = 0;
+    private static long sampleTicks = 0;
+    private static float tps = -1;
+
+    // rejestruje napisy na ekranie przy pierwszym otwarciu menu
+    static {
+        HudRenderCallback.EVENT.register((context, tickCounter) -> renderStats(context));
+    }
 
     private static final String[] COLOR_NAMES = {"Czerwony", "Czarny", "Biały", "Różowy", "Niebieski"};
     // dla każdego koloru: tło, pasek/aktywny, przycisk, tekst
@@ -28,6 +44,49 @@ public class MenuScreen extends Screen {
 
     private boolean colorsOpen = false;
     private boolean dragging = false;
+
+    private static void renderStats(DrawContext context) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.world == null || client.player == null || client.options.hudHidden) return;
+        updateTps(client);
+        int y = 5;
+        for (int i = 0; i < STATS.length; i++) {
+            if (!statOn[i]) continue;
+            String value;
+            if (i == 0) {
+                value = String.valueOf(client.getCurrentFps());
+            } else if (i == 1) {
+                PlayerListEntry entry = client.getNetworkHandler() == null ? null
+                        : client.getNetworkHandler().getPlayerListEntry(client.player.getUuid());
+                value = entry == null ? "..." : entry.getLatency() + " ms";
+            } else {
+                value = tps < 0 ? "..." : String.format("~%.1f", tps);
+            }
+            context.drawTextWithShadow(client.textRenderer, STATS[i] + ": " + value, 5, y, 0xFFFFFFFF);
+            y += 11;
+        }
+    }
+
+    // przybliżone TPS: ile ticków świata minęło przez około 5 sekund
+    private static void updateTps(MinecraftClient client) {
+        long now = System.currentTimeMillis();
+        long ticks = client.world.getTime();
+        long passed = now - sampleTime;
+        if (passed < 5000) return;
+        if (passed < 7000 && ticks >= sampleTicks) {
+            tps = Math.min(20f, (ticks - sampleTicks) * 1000f / passed);
+        } else {
+            tps = -1;
+        }
+        sampleTime = now;
+        sampleTicks = ticks;
+    }
+
+    // równe odstępy, ostatnia kategoria dotyka prawej krawędzi
+    private int tabX(int i) {
+        int gap = (panelWidth() - CATEGORIES.length * TAB_WIDTH) / CATEGORIES.length;
+        return panelWidth() - (CATEGORIES.length - i) * TAB_WIDTH - (CATEGORIES.length - 1 - i) * gap;
+    }
 
     public MenuScreen() {
         super(Text.literal("MEDUZA CLIENT"));
@@ -81,7 +140,7 @@ public class MenuScreen extends Screen {
         box(context, 0, 0, w, 22, theme[1], title.getString());
 
         for (int i = 0; i < CATEGORIES.length; i++) {
-            box(context, 8 + i * 56, 27, 50, 13, i == selected ? theme[1] : theme[2], CATEGORIES[i]);
+            box(context, tabX(i), 27, TAB_WIDTH, 13, i == selected ? theme[1] : theme[2], CATEGORIES[i]);
         }
 
         int y = 46;
@@ -92,6 +151,12 @@ public class MenuScreen extends Screen {
                 y += 22;
             }
         }
+        if (selected == GAME) {
+            for (int i = 0; i < STATS.length; i++) {
+                String label = STATS[i] + (statOn[i] ? ": ON" : ": OFF");
+                box(context, 10, y + i * 22, w - 20, 20, statOn[i] ? theme[1] : theme[2], label);
+            }
+        }
         if (selected == VISUALS) {
             box(context, 10, y, w - 20, 20, theme[2], "Kolor: " + COLOR_NAMES[color]);
             if (colorsOpen) {
@@ -100,7 +165,7 @@ public class MenuScreen extends Screen {
                     box(context, 24, y, w - 48, 20, i == color ? theme[1] : theme[2], COLOR_NAMES[i]);
                 }
             }
-        } else if (selected != 0 || ModuleManager.MODULES.isEmpty()) {
+        } else if (selected != GAME && (selected != 0 || ModuleManager.MODULES.isEmpty())) {
             context.drawText(textRenderer, "Brak modułów", (w - textRenderer.getWidth("Brak modułów")) / 2,
                     panelHeight() / 2, theme[3], false);
         }
@@ -119,7 +184,7 @@ public class MenuScreen extends Screen {
             return true;
         }
         for (int i = 0; i < CATEGORIES.length; i++) {
-            if (button == 0 && inside(mx, my, 8 + i * 56, 27, 50, 13)) {
+            if (button == 0 && inside(mx, my, tabX(i), 27, TAB_WIDTH, 13)) {
                 selected = i;
                 colorsOpen = false;
                 return true;
@@ -133,6 +198,14 @@ public class MenuScreen extends Screen {
                     return true;
                 }
                 y += 22;
+            }
+        }
+        if (selected == GAME) {
+            for (int i = 0; i < STATS.length; i++) {
+                if (button == 0 && inside(mx, my, 10, 46 + i * 22, w - 20, 20)) {
+                    statOn[i] = !statOn[i];
+                    return true;
+                }
             }
         }
         if (selected == VISUALS) {
