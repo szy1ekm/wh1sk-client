@@ -1,6 +1,8 @@
 package pl.wh1sk.client;
 
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.network.PlayerListEntry;
@@ -12,6 +14,13 @@ import net.minecraft.text.Text;
 import org.lwjgl.glfw.GLFW;
 import pl.wh1sk.client.module.Module;
 import pl.wh1sk.client.module.ModuleManager;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Properties;
 
 public class MenuScreen extends Screen {
     private static final String[] CATEGORIES = {"Main", "Game", "Visuals", "HUD"};
@@ -41,6 +50,13 @@ public class MenuScreen extends Screen {
 
     private static final HudItem CPS = new HudItem("CPS");
     private static final HudItem HOUR = new HudItem("Hour");
+    private static final HudItem USE = new HudItem("Use");
+    private static final HudItem[] HUD_ITEMS = {INVENTORY, POTIONS, ARMOR, CPS, HOUR, USE};
+
+    // format wytrzymałości: 0 = cyfry i %, 1 = tylko %, 2 = tylko cyfry
+    private static final String[] MODES = {"cyfry i %", "tylko %", "tylko cyfry"};
+    private static int armorMode = 0;
+    private static int useMode = 1;
 
     private static int brightness = 100; // jasność GUI w %
 
@@ -59,7 +75,7 @@ public class MenuScreen extends Screen {
     private static long sampleTicks = 0;
     private static float tps = -1;
 
-    // rejestruje napisy na ekranie przy pierwszym otwarciu menu
+    // rejestruje napisy na ekranie
     static {
         HudRenderCallback.EVENT.register((context, tickCounter) -> renderStats(context));
     }
@@ -74,7 +90,7 @@ public class MenuScreen extends Screen {
             {0xE0081028, 0xFF1F5FD0, 0xFF12306A},
     };
 
-    // zapamiętane do wyłączenia gry
+    // zapisywane w pliku config/wh1sk-client.properties
     private static int color = 0;
     private static int selected = 0;
     private static float offsetX = 0;
@@ -82,6 +98,84 @@ public class MenuScreen extends Screen {
 
     private boolean colorsOpen = false;
     private boolean dragging = false;
+
+    // wywołaj raz przy starcie gry (w Wh1skClient)
+    public static void init() {
+        load();
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> save());
+    }
+
+    private static Path configFile() {
+        return FabricLoader.getInstance().getConfigDir().resolve("wh1sk-client.properties");
+    }
+
+    private static void save() {
+        Properties p = new Properties();
+        p.setProperty("brightness", String.valueOf(brightness));
+        p.setProperty("color", String.valueOf(color));
+        p.setProperty("offsetX", String.valueOf(offsetX));
+        p.setProperty("offsetY", String.valueOf(offsetY));
+        for (int i = 0; i < STATS.length; i++) p.setProperty("stat." + STATS[i], String.valueOf(statOn[i]));
+        for (HudItem e : HUD_ITEMS) {
+            p.setProperty(e.name + ".on", String.valueOf(e.on));
+            p.setProperty(e.name + ".scale", String.valueOf(e.scale));
+            p.setProperty(e.name + ".x", String.valueOf(e.x));
+            p.setProperty(e.name + ".y", String.valueOf(e.y));
+        }
+        p.setProperty("view.enabled", String.valueOf(ViewModel.enabled));
+        p.setProperty("view.x", String.valueOf(ViewModel.x));
+        p.setProperty("view.y", String.valueOf(ViewModel.y));
+        p.setProperty("view.z", String.valueOf(ViewModel.z));
+        p.setProperty("view.size", String.valueOf(ViewModel.size));
+        p.setProperty("view.hand", String.valueOf(ViewModel.hand));
+        p.setProperty("armor.mode", String.valueOf(armorMode));
+        p.setProperty("use.mode", String.valueOf(useMode));
+        try (OutputStream out = Files.newOutputStream(configFile())) {
+            p.store(out, "WH1SK CLIENT");
+        } catch (IOException ex) {
+            ex.printStackTrace();
+        }
+    }
+
+    private static void load() {
+        if (!Files.exists(configFile())) return;
+        Properties p = new Properties();
+        try (InputStream in = Files.newInputStream(configFile())) {
+            p.load(in);
+        } catch (IOException | IllegalArgumentException ex) {
+            ex.printStackTrace();
+            return;
+        }
+        brightness = (int) number(p, "brightness", 100, 1, 200);
+        color = (int) number(p, "color", 0, 0, THEMES.length - 1);
+        offsetX = number(p, "offsetX", 0, -10000, 10000);
+        offsetY = number(p, "offsetY", 0, -10000, 10000);
+        for (int i = 0; i < STATS.length; i++) statOn[i] = Boolean.parseBoolean(p.getProperty("stat." + STATS[i]));
+        for (HudItem e : HUD_ITEMS) {
+            e.on = Boolean.parseBoolean(p.getProperty(e.name + ".on"));
+            e.scale = number(p, e.name + ".scale", 1, 0.5f, 2);
+            e.x = number(p, e.name + ".x", 0, -10000, 10000);
+            e.y = number(p, e.name + ".y", 0, -10000, 10000);
+        }
+        ViewModel.enabled = Boolean.parseBoolean(p.getProperty("view.enabled"));
+        ViewModel.x = number(p, "view.x", 0, -100, 100);
+        ViewModel.y = number(p, "view.y", 0, -100, 100);
+        ViewModel.z = number(p, "view.z", 0, -100, 100);
+        ViewModel.size = number(p, "view.size", 1, 0.2f, 3);
+        ViewModel.hand = (int) number(p, "view.hand", 0, 0, 2);
+        armorMode = (int) number(p, "armor.mode", 0, 0, 2);
+        useMode = (int) number(p, "use.mode", 1, 0, 2);
+    }
+
+    // liczba z pliku, a gdy jej brak albo jest zepsuta, wartość domyślna
+    private static float number(Properties p, String key, float def, float min, float max) {
+        try {
+            float v = Float.parseFloat(p.getProperty(key, String.valueOf(def)));
+            return Float.isFinite(v) ? Math.max(min, Math.min(max, v)) : def;
+        } catch (NumberFormatException ex) {
+            return def;
+        }
+    }
 
     private static void renderStats(DrawContext context) {
         MinecraftClient client = MinecraftClient.getInstance();
@@ -95,6 +189,7 @@ public class MenuScreen extends Screen {
             drawCps(context, client);
         }
         if (HOUR.on) drawHour(context, client);
+        if (USE.on) drawUse(context, client, false);
         int y = 5;
         for (int i = 0; i < STATS.length; i++) {
             if (!statOn[i]) continue;
@@ -168,6 +263,20 @@ public class MenuScreen extends Screen {
         context.getMatrices().pop();
     }
 
+    // ile wytrzymałości zostało, w wybranym formacie
+    private static String durabilityText(ItemStack stack, int mode) {
+        int left = stack.getMaxDamage() - stack.getDamage();
+        int percent = left * 100 / stack.getMaxDamage();
+        if (mode == 1) return percent + "%";
+        if (mode == 2) return String.valueOf(left);
+        return left + " (" + percent + "%)";
+    }
+
+    private static int durabilityColor(ItemStack stack) {
+        int percent = (stack.getMaxDamage() - stack.getDamage()) * 100 / stack.getMaxDamage();
+        return percent > 50 ? 0xFF55FF55 : percent > 20 ? 0xFFFFFF55 : 0xFFFF5555;
+    }
+
     // założona zbroja i ile wytrzymałości zostało
     private static void drawArmor(DrawContext context, MinecraftClient client, boolean preview) {
         if (client.player == null) return;
@@ -189,13 +298,28 @@ public class MenuScreen extends Screen {
             context.drawItem(stack, 0, i * 18);
             context.drawStackOverlay(client.textRenderer, stack, 0, i * 18);
             if (stack.isDamageable()) {
-                int left = stack.getMaxDamage() - stack.getDamage();
-                int percent = left * 100 / stack.getMaxDamage();
-                int textColor = percent > 50 ? 0xFF55FF55 : percent > 20 ? 0xFFFFFF55 : 0xFFFF5555;
-                context.drawTextWithShadow(client.textRenderer, left + " (" + percent + "%)",
-                        20, i * 18 + 5, textColor);
+                context.drawTextWithShadow(client.textRenderer, durabilityText(stack, armorMode),
+                        20, i * 18 + 5, durabilityColor(stack));
             }
         }
+        context.getMatrices().pop();
+    }
+
+    // wytrzymałość tego, co trzymasz w głównej ręce (kilof, miecz itd.)
+    private static void drawUse(DrawContext context, MinecraftClient client, boolean preview) {
+        if (client.player == null) return;
+        ItemStack stack = client.player.getMainHandStack();
+        boolean tool = !stack.isEmpty() && stack.isDamageable();
+        if (!tool && !preview) return;
+        String text = tool ? durabilityText(stack, useMode) : "Use: brak";
+        int textX = tool ? 20 : 0;
+        int w = textX + client.textRenderer.getWidth(text);
+        // domyślnie na prawo od paska z itemami
+        place(context, USE, context.getScaledWindowWidth() / 2f + 98,
+                context.getScaledWindowHeight() - 19, w, 16);
+        if (tool) context.drawItem(stack, 0, 0);
+        context.drawTextWithShadow(client.textRenderer, text, textX, 4,
+                tool ? durabilityColor(stack) : 0xFFFFFFFF);
         context.getMatrices().pop();
     }
 
@@ -338,6 +462,10 @@ public class MenuScreen extends Screen {
             box(context, 10, 112, half, 20, theme[2], "W górę");
             box(context, right, 112, half, 20, theme[2], "W dół");
             box(context, 10, 134, w - 20, 20, theme[2], "Reset");
+            if (editing == ARMOR || editing == USE) {
+                int mode = editing == ARMOR ? armorMode : useMode;
+                box(context, 10, 156, w - 20, 20, theme[2], "Wytrzymałość: " + MODES[mode]);
+            }
         } else if (editingView) {
             box(context, 10, 46, w - 20, 20, theme[1], "< Wróć (View Model)");
             box(context, 10, 68, half, 20, theme[2], "Mniejsze (-)");
@@ -348,7 +476,8 @@ public class MenuScreen extends Screen {
             box(context, right, 112, half, 20, theme[2], "Y + (góra) " + String.format("%.2f", ViewModel.y));
             box(context, 10, 134, half, 20, theme[2], "Z - (dalej)");
             box(context, right, 134, half, 20, theme[2], "Z + (bliżej) " + String.format("%.2f", ViewModel.z));
-            box(context, 10, 156, w - 20, 20, theme[2], "Reset");
+            box(context, 10, 156, half, 20, theme[2], "Reset");
+            box(context, right, 156, half, 20, theme[2], "Ręka: " + ViewModel.HANDS[ViewModel.hand]);
         } else if (editingBrightness) {
             box(context, 10, 46, w - 20, 20, theme[1], "< Wróć (Jasność " + brightness + "%)");
             box(context, 10, 68, half, 20, theme[2], "-10%");
@@ -372,6 +501,7 @@ public class MenuScreen extends Screen {
                 box(context, 10, y + i * 22, half, 20, statOn[i] ? theme[1] : theme[2], label);
             }
             toggleBox(context, POTIONS, 10, 112, half);
+            toggleBox(context, USE, 10, 134, half);
             // prawa kolumna
             toggleBox(context, ARMOR, right, 46, half);
             box(context, right, 68, half, 20, ViewModel.enabled ? theme[1] : theme[2],
@@ -400,6 +530,7 @@ public class MenuScreen extends Screen {
             if (editing == ARMOR) drawArmor(context, client, true);
             if (editing == CPS) drawCps(context, client);
             if (editing == HOUR) drawHour(context, client);
+            if (editing == USE) drawUse(context, client, true);
         }
     }
 
@@ -432,6 +563,10 @@ public class MenuScreen extends Screen {
             e.scale = 1.0f;
             e.x = 0;
             e.y = 0;
+        } else if (e == ARMOR && inside(mx, my, 10, 156, w - 20, 20)) {
+            armorMode = (armorMode + 1) % MODES.length;
+        } else if (e == USE && inside(mx, my, 10, 156, w - 20, 20)) {
+            useMode = (useMode + 1) % MODES.length;
         } else return false;
         return true;
     }
@@ -449,11 +584,14 @@ public class MenuScreen extends Screen {
         else if (inside(mx, my, right, 112, half, 20)) ViewModel.y += 0.05f;
         else if (inside(mx, my, 10, 134, half, 20)) ViewModel.z -= 0.05f;
         else if (inside(mx, my, right, 134, half, 20)) ViewModel.z += 0.05f;
-        else if (inside(mx, my, 10, 156, w - 20, 20)) {
+        else if (inside(mx, my, 10, 156, half, 20)) {
             ViewModel.x = 0;
             ViewModel.y = 0;
             ViewModel.z = 0;
             ViewModel.size = 1.0f;
+            ViewModel.hand = 0;
+        } else if (inside(mx, my, right, 156, half, 20)) {
+            ViewModel.hand = (ViewModel.hand + 1) % ViewModel.HANDS.length;
         } else return false;
         return true;
     }
@@ -528,6 +666,7 @@ public class MenuScreen extends Screen {
                 return true;
             }
             if (clickItem(POTIONS, mx, my, 10, 112, half, button)) return true;
+            if (clickItem(USE, mx, my, 10, 134, half, button)) return true;
             if (clickItem(ARMOR, mx, my, right, 46, half, button)) return true;
             if (clickItem(CPS, mx, my, right, 90, half, button)) return true;
             if (clickItem(HOUR, mx, my, right, 112, half, button)) return true;
@@ -580,6 +719,13 @@ public class MenuScreen extends Screen {
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    // zapis po każdym zamknięciu menu
+    @Override
+    public void removed() {
+        save();
+        super.removed();
     }
 
     @Override
