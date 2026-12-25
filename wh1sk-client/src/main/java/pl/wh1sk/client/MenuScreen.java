@@ -92,3 +92,4 @@ public class MenuScreen extends Screen {
     public boolean shouldPause() {
         return false;
     }
+}
