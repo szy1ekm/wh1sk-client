@@ -3,10 +3,32 @@ package pl.wh1sk.client;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
 
+import java.util.HashMap;
+import java.util.Map;
+
 // wygląd menu: cień, zaokrąglone rogi, podświetlanie i przełączniki
 public class Gui {
     private static double mouseX;
     private static double mouseY;
+
+    private static final Map<String, float[]> ANIM = new HashMap<>();
+    private static long lastFrame;
+    private static long openStart;
+    private static long viewStart;
+    private static String view = "";
+    private static float step = 1;
+
+    // 0..1, szybko na początku i łagodnie na końcu
+    private static float ease(float t) {
+        float u = 1 - Math.max(0, Math.min(1, t));
+        return 1 - u * u * u;
+    }
+
+    // przezroczystość (minimum 5, bo tekst z zerem Minecraft rysuje w pełni)
+    private static int fade(int color, float p) {
+        int alpha = Math.max(5, Math.round((color >>> 24) * p));
+        return (alpha << 24) | (color & 0xFFFFFF);
+    }
 
     // pozycja myszy w układzie menu
     public static void mouse(double x, double y) {
@@ -16,6 +38,17 @@ public class Gui {
 
     public static void panel(DrawContext context, TextRenderer text, int w, int h,
                              int background, int accent, String title) {
+        long now = System.currentTimeMillis();
+        if (now - lastFrame > 250) { // menu właśnie otwarte
+            openStart = now;
+            view = "";
+            ANIM.clear();
+        }
+        step = Math.min(1f, (now - lastFrame) / 140f);
+        lastFrame = now;
+        // okno wjeżdża od dołu (MenuScreen robi potem pop)
+        context.getMatrices().translate(0f, (1 - ease((now - openStart) / 450f)) * 24, 0f);
+
         for (int i = 6; i > 0; i--) { // miękki cień
             round(context, -i, -i + 2, w + 2 * i, h + 2 * i, 0x14000000);
         }
@@ -34,12 +67,41 @@ public class Gui {
 
     public static void button(DrawContext context, TextRenderer text, int x, int y, int w, int h,
                               int color, String label) {
+        long now = System.currentTimeMillis();
+        // pierwszy przycisk treści mówi, w którym widoku jesteśmy
+        if (x == 10 && y == 46) {
+            String current = label.split(":")[0].replaceAll("[0-9%]", "");
+            if (!current.equals(view)) {
+                view = current;
+                viewStart = now;
+                ANIM.clear();
+            }
+        }
         boolean hover = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
-        int fill = hover ? mix(color, 0xFFFFFFFF, 0.18f) : color;
 
-        if (hover) round(context, x - 1, y - 1, w + 2, h + 2, 0xB0FFFFFF); // obwódka
+        // kolor i podświetlenie zmieniają się płynnie
+        String key = x + "," + y;
+        float[] a = ANIM.get(key);
+        if (a == null) {
+            a = new float[]{(color >> 16) & 0xFF, (color >> 8) & 0xFF, color & 0xFF,
+                    0, label.endsWith(": ON") ? 1 : 0};
+            ANIM.put(key, a);
+        }
+        for (int i = 0; i < 3; i++) a[i] += (((color >> (16 - 8 * i)) & 0xFF) - a[i]) * step;
+        a[3] += ((hover ? 1 : 0) - a[3]) * step;
+        a[4] += ((label.endsWith(": ON") ? 1 : 0) - a[4]) * step;
+
+        int base = (color & 0xFF000000) | (Math.round(a[0]) << 16) | (Math.round(a[1]) << 8) | Math.round(a[2]);
+        int fill = mix(base, 0xFFFFFFFF, 0.18f * a[3]);
+
+        // nowa kategoria: przyciski wsuwają się po kolei
+        float p = y >= 40 ? ease((now - viewStart - (y - 46)) / 350f) : 1;
+        x -= Math.round((1 - p) * 10);
+        fill = fade(fill, p);
+
+        if (a[3] > 0.05f) round(context, x - 1, y - 1, w + 2, h + 2, fade(0xB0FFFFFF, a[3] * p)); // obwódka
         round(context, x, y, w, h, fill);
-        context.fill(x + 2, y + 1, x + w - 2, y + 2, 0x30FFFFFF); // połysk u góry
+        context.fill(x + 2, y + 1, x + w - 2, y + 2, fade(0x30FFFFFF, p)); // połysk u góry
 
         boolean on = label.endsWith(": ON");
         boolean off = label.endsWith(": OFF");
@@ -48,14 +110,14 @@ public class Gui {
 
         if (on || off) { // nazwa po lewej, przełącznik po prawej
             String name = label.substring(0, label.lastIndexOf(':'));
-            context.drawText(text, name, x + 7, textY, readable(fill), shadow);
+            context.drawText(text, name, x + 7, textY, fade(readable(fill), p), shadow);
             int sx = x + w - 25;
             int sy = y + (h - 10) / 2;
-            round(context, sx, sy, 20, 10, on ? 0xFF35C759 : 0xFF55555F);
-            int knob = on ? sx + 11 : sx + 1;
-            round(context, knob, sy + 1, 8, 8, 0xFFFFFFFF);
+            round(context, sx, sy, 20, 10, fade(mix(0xFF55555F, 0xFF35C759, a[4]), p));
+            int knob = sx + 1 + Math.round(10 * a[4]);
+            round(context, knob, sy + 1, 8, 8, fade(0xFFFFFFFF, p));
         } else {
-            context.drawText(text, label, x + (w - text.getWidth(label)) / 2, textY, readable(fill), shadow);
+            context.drawText(text, label, x + (w - text.getWidth(label)) / 2, textY, fade(readable(fill), p), shadow);
         }
     }
 
