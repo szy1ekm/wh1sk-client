@@ -100,7 +100,7 @@ public class MenuScreen extends Screen {
     private boolean dragging = false;
 
     // wywołaj raz przy starcie gry (w Wh1skClient)
-    public static void init() {
+    public static void initConfig() {
         load();
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> save());
     }
