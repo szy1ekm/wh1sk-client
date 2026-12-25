@@ -24,6 +24,7 @@ public class ViewModelMixin {
         if (!ViewModel.enabled) return;
 
         Arm arm = hand == Hand.MAIN_HAND ? ViewModel.arm(player) : ViewModel.arm(player).getOpposite();
+        if (!ViewModel.applies(arm)) return;
         float side = arm == Arm.RIGHT ? 1.0f : -1.0f;
 
         matrices.translate(side * 0.56f + ViewModel.x, ViewModel.y - 0.52f, ViewModel.z - 0.72f);
@@ -45,3 +46,4 @@ public class ViewModelMixin {
         return ViewModel.arm(player);
     }
 }
+
