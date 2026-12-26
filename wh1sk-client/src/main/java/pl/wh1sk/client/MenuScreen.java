@@ -88,6 +88,7 @@ public class MenuScreen extends Screen {
     private boolean editingKnife = false;
     private boolean editingEffect = false;
     private boolean editingBinds = false;
+    private boolean editingAntiTrap = false;
     private String waiting = null; // moduł, który czeka na klawisz
 
     private static boolean bindsOn = true;
@@ -105,6 +106,7 @@ public class MenuScreen extends Screen {
     // rejestruje napisy na ekranie
     static {
         HitEffect.register();
+        AntiTrap.register();
         HudRenderCallback.EVENT.register((context, tickCounter) -> renderStats(context));
         HudRenderCallback.EVENT.register((context, tickCounter) -> pollBinds());
     }
@@ -170,6 +172,8 @@ public class MenuScreen extends Screen {
         p.setProperty("effect.enabled", String.valueOf(HitEffect.enabled));
         p.setProperty("effect.style", String.valueOf(HitEffect.style));
         p.setProperty("knife.key", String.valueOf(Knife.inspectKey));
+        p.setProperty("antitrap.enabled", String.valueOf(AntiTrap.enabled));
+        for (int i = 0; i < AntiTrap.hide.length; i++) p.setProperty("antitrap." + i, String.valueOf(AntiTrap.hide[i]));
         p.setProperty("nameprotect.enabled", String.valueOf(NameProtect.enabled));
         p.setProperty("binds.enabled", String.valueOf(bindsOn));
         for (var bind : BINDS.entrySet()) p.setProperty("bind." + bind.getKey(), String.valueOf(bind.getValue()));
@@ -222,6 +226,10 @@ public class MenuScreen extends Screen {
         HitEffect.style = (int) number(p, "effect.style", 0, 0, HitEffect.STYLES.length - 1);
         Knife.inspectKey = (int) number(p, "knife.key", GLFW.GLFW_KEY_F, GLFW.GLFW_KEY_SPACE, GLFW.GLFW_KEY_LAST);
         NameProtect.enabled = Boolean.parseBoolean(p.getProperty("nameprotect.enabled"));
+        AntiTrap.enabled = Boolean.parseBoolean(p.getProperty("antitrap.enabled"));
+        for (int i = 0; i < AntiTrap.hide.length; i++) {
+            AntiTrap.hide[i] = Boolean.parseBoolean(p.getProperty("antitrap." + i, "true"));
+        }
         bindsOn = Boolean.parseBoolean(p.getProperty("binds.enabled", "true"));
         BINDS.clear();
         for (String key : p.stringPropertyNames()) {
@@ -282,6 +290,7 @@ public class MenuScreen extends Screen {
             case "Glow" -> Glow.enabled = !Glow.enabled;
             case "Knife" -> Knife.enabled = !Knife.enabled;
             case "Effect" -> HitEffect.enabled = !HitEffect.enabled;
+            case "AntiTrap" -> AntiTrap.enabled = !AntiTrap.enabled;
             case "NameProtect" -> NameProtect.enabled = !NameProtect.enabled;
             default -> {
                 for (Module module : ModuleManager.MODULES) {
@@ -295,7 +304,8 @@ public class MenuScreen extends Screen {
     private String moduleAt(double mx, double my) {
         if (selected == 0) {
             if (onDot(mx, my, 0)) return "NameProtect";
-            int y = 68;
+            if (onDot(mx, my, 2)) return "AntiTrap";
+            int y = 90;
             for (Module module : ModuleManager.MODULES) {
                 if (inside(mx, my, 10, y, panelWidth() - 20, 20)) return module.getName();
                 y += 22;
@@ -459,6 +469,7 @@ public class MenuScreen extends Screen {
             if (module.isEnabled()) names.add(module.getName());
         }
         if (NameProtect.enabled) names.add("NameProtect");
+        if (AntiTrap.enabled) names.add("AntiTrap");
         for (int i = 0; i < STATS.length; i++) {
             if (statOn[i]) names.add(STATS[i]);
         }
@@ -818,7 +829,7 @@ public class MenuScreen extends Screen {
         Gui.mouse((mouseX - left()) / scale(), (mouseY - top()) / scale());
         Gui.panel(context, textRenderer, w, panelHeight(), shade(theme[0]), shade(theme[1]), title.getString());
 
-        Gui.view(selected + " " + (editing == null ? "" : editing.name) + editingView + editingBrightness + editingGlow + editingKnife + editingBinds + editingEffect);
+        Gui.view(selected + " " + (editing == null ? "" : editing.name) + editingView + editingBrightness + editingGlow + editingKnife + editingBinds + editingEffect + editingAntiTrap);
         if (!inSettings()) { // w ustawieniach jest tylko przycisk "Wróć"
             for (int i = 0; i < CATEGORIES.length; i++) {
                 box(context, catX(i), 26, CAT_W, CAT_H, i == selected ? theme[1] : theme[2], CATEGORIES[i]);
@@ -880,6 +891,12 @@ public class MenuScreen extends Screen {
             for (int i = 0; i < Knife.STYLES.length; i++) {
                 box(context, 10, 68 + i * 22, w - 20, 20, i == Knife.style ? theme[1] : theme[2], Knife.STYLES[i]);
             }
+        } else if (editingAntiTrap) {
+            box(context, 10, 46, w - 20, 20, theme[1], "< Wróć (AntiTrap)");
+            for (int i = 0; i < AntiTrap.NAMES.length; i++) {
+                box(context, 10, 68 + i * 22, w - 20, 20, AntiTrap.hide[i] ? theme[1] : theme[2],
+                        AntiTrap.NAMES[i] + (AntiTrap.hide[i] ? ": ukryte" : ": widoczne"));
+            }
         } else if (editingEffect) {
             box(context, 10, 46, w - 20, 20, theme[1], "< Wróć (Effect)");
             for (int i = 0; i < HitEffect.STYLES.length; i++) {
@@ -893,7 +910,8 @@ public class MenuScreen extends Screen {
         } else if (selected == 0) {
             circle(context, 0, NameProtect.enabled, "NameProtect" + (NameProtect.enabled ? ": ON" : ": OFF"));
             circle(context, 1, bindsOn, "Bind" + (bindsOn ? ": ON" : ": OFF"));
-            y = 68;
+            circle(context, 2, AntiTrap.enabled, "AntiTrap" + (AntiTrap.enabled ? ": ON" : ": OFF"));
+            y = 90;
             for (Module module : ModuleManager.MODULES) {
                 String label = module.getName() + (module.isEnabled() ? ": ON" : ": OFF");
                 box(context, 10, y, w - 20, 20, module.isEnabled() ? theme[1] : theme[2], label);
@@ -974,7 +992,7 @@ public class MenuScreen extends Screen {
     }
 
     private boolean inSettings() {
-        return editing != null || editingView || editingBrightness || editingGlow || editingKnife || editingBinds || editingEffect;
+        return editing != null || editingView || editingBrightness || editingGlow || editingKnife || editingBinds || editingEffect || editingAntiTrap;
     }
 
     private boolean onDot(double mx, double my, int n) {
@@ -1104,6 +1122,21 @@ public class MenuScreen extends Screen {
         return false;
     }
 
+    private boolean clickAntiTrap(double mx, double my) {
+        int w = panelWidth();
+        if (inside(mx, my, 10, 46, w - 20, 20)) {
+            editingAntiTrap = false;
+            return true;
+        }
+        for (int i = 0; i < AntiTrap.NAMES.length; i++) {
+            if (inside(mx, my, 10, 68 + i * 22, w - 20, 20)) {
+                AntiTrap.hide[i] = !AntiTrap.hide[i];
+                return true;
+            }
+        }
+        return false;
+    }
+
     private boolean clickGlow(double mx, double my) {
         int w = panelWidth();
         if (inside(mx, my, 10, 46, w - 20, 20)) {
@@ -1150,6 +1183,7 @@ public class MenuScreen extends Screen {
                 editingGlow = false;
                 editingKnife = false;
                 editingEffect = false;
+                editingAntiTrap = false;
                 waiting = null;
                 return true;
             }
@@ -1166,7 +1200,7 @@ public class MenuScreen extends Screen {
             }
         }
         if (inSettings()) {
-            boolean used = button == 0 && (editing != null ? clickSettings(mx, my)
+            boolean used = button == 0 && (editingAntiTrap ? clickAntiTrap(mx, my) : editing != null ? clickSettings(mx, my)
                     : editingView ? clickView(mx, my)
                     : editingGlow ? clickGlow(mx, my) : editingEffect ? clickEffect(mx, my) : editingKnife ? clickKnife(mx, my) : clickBrightness(mx, my));
             if (used) return true;
@@ -1182,7 +1216,12 @@ public class MenuScreen extends Screen {
                 if (button == 1) editingBinds = true;
                 return true;
             }
-            int y = 68;
+            if (onDot(mx, my, 2)) {
+                if (button == 0) AntiTrap.enabled = !AntiTrap.enabled;
+                if (button == 1) editingAntiTrap = true;
+                return true;
+            }
+            int y = 90;
             for (Module module : ModuleManager.MODULES) {
                 if (button == 0 && inside(mx, my, 10, y, w - 20, 20)) {
                     module.toggle();
