@@ -458,7 +458,7 @@ public class MenuScreen extends Screen {
             }
         }
 
-        int y = 68;
+        int y = 46;
         int half = (w - 24) / 2;
         int right = 14 + half;
         if (editing != null) {
@@ -519,14 +519,14 @@ public class MenuScreen extends Screen {
             toggleCircle(context, CPS, 7);
             toggleCircle(context, HOUR, 8);
         } else if (selected == HUD) {
-            toggleCircle(context, INVENTORY, 2);
+            toggleCircle(context, INVENTORY, 0);
         } else if (selected == VISUALS) {
-            circle(context, 1, false, "Kolor: " + COLOR_NAMES[color]);
-            circle(context, 2, false, "Jasność: " + brightness + "%");
-            circle(context, 3, Glow.enabled, "Glow" + (Glow.enabled ? ": ON" : ": OFF"));
+            circle(context, 0, false, "Kolor: " + COLOR_NAMES[color]);
+            circle(context, 1, false, "Jasność: " + brightness + "%");
+            circle(context, 2, Glow.enabled, "Glow" + (Glow.enabled ? ": ON" : ": OFF"));
             if (colorsOpen) {
                 for (int n = 0; n < COLOR_NAMES.length; n++) {
-                    circle(context, 5 + n, n == color, COLOR_NAMES[n]);
+                    circle(context, 4 + n, n == color, COLOR_NAMES[n] + (n == color ? ": ON" : ": OFF"));
                 }
             }
         }
@@ -545,40 +545,37 @@ public class MenuScreen extends Screen {
     }
 
     // koła: kategorie u góry, moduły w siatce po 5
-    private static final int CAT_W = 64; // szerokość i wysokość owali
-    private static final int CAT_H = 34;
-    private static final int DOT_W = 60;
-    private static final int DOT_H = 44;
+    private static final int CAT_W = 64;
+    private static final int CAT_H = 15;
+    private static final int ROW_H = 19; // moduły w dwóch kolumnach
 
     private int catX(int i) {
         int total = CATEGORIES.length * CAT_W + (CATEGORIES.length - 1) * 10;
         return (panelWidth() - total) / 2 + i * (CAT_W + 10);
     }
 
+    private int rowW() {
+        return (panelWidth() - 24) / 2;
+    }
+
     private int dotX(int n) {
-        return (panelWidth() - (5 * DOT_W + 4 * 4)) / 2 + (n % 5) * (DOT_W + 4);
+        return 10 + (n % 2) * (rowW() + 4);
     }
 
     private int dotY(int n) {
-        return 68 + (n / 5) * (DOT_H + 8);
+        return 46 + (n / 2) * 22;
     }
 
     private boolean inSettings() {
         return editing != null || editingView || editingBrightness || editingGlow;
     }
 
-    private static boolean insideOval(double mx, double my, int x, int y, int w, int h) {
-        double dx = (mx - x - w / 2.0) / (w / 2.0);
-        double dy = (my - y - h / 2.0) / (h / 2.0);
-        return dx * dx + dy * dy <= 1;
-    }
-
     private boolean onDot(double mx, double my, int n) {
-        return insideOval(mx, my, dotX(n), dotY(n), DOT_W, DOT_H);
+        return inside(mx, my, dotX(n), dotY(n), rowW(), ROW_H);
     }
 
     private void circle(DrawContext context, int n, boolean active, String label) {
-        box(context, dotX(n), dotY(n), DOT_W, DOT_H, active ? THEMES[color][1] : THEMES[color][2], label);
+        box(context, dotX(n), dotY(n), rowW(), ROW_H, THEMES[color][2], label);
     }
 
     private void toggleCircle(DrawContext context, HudItem e, int n) {
@@ -689,7 +686,7 @@ public class MenuScreen extends Screen {
             return true;
         }
         for (int i = 0; i < CATEGORIES.length; i++) {
-            if (!inSettings() && button == 0 && insideOval(mx, my, catX(i), 26, CAT_W, CAT_H)) {
+            if (!inSettings() && button == 0 && inside(mx, my, catX(i), 26, CAT_W, CAT_H)) {
                 selected = i;
                 colorsOpen = false;
                 editing = null;
@@ -707,7 +704,7 @@ public class MenuScreen extends Screen {
             return super.mouseClicked(mouseX, mouseY, button);
         }
         if (selected == 0) {
-            int y = 68;
+            int y = 46;
             for (Module module : ModuleManager.MODULES) {
                 if (button == 0 && inside(mx, my, 10, y, w - 20, 20)) {
                     module.toggle();
@@ -737,26 +734,26 @@ public class MenuScreen extends Screen {
             if (clickItem(CPS, mx, my, 7, button)) return true;
             if (clickItem(HOUR, mx, my, 8, button)) return true;
         }
-        if (selected == HUD && clickItem(INVENTORY, mx, my, 2, button)) return true;
+        if (selected == HUD && clickItem(INVENTORY, mx, my, 0, button)) return true;
         if (selected == VISUALS) {
             // Glow: lewy włącza, prawy otwiera wybór koloru
-            if (onDot(mx, my, 3)) {
+            if (onDot(mx, my, 2)) {
                 if (button == 0) Glow.enabled = !Glow.enabled;
                 if (button == 1) editingGlow = true;
                 return true;
             }
             // prawy przycisk rozwija i zwija listę
-            if (button == 1 && onDot(mx, my, 1)) {
+            if (button == 1 && onDot(mx, my, 0)) {
                 colorsOpen = !colorsOpen;
                 return true;
             }
-            if (onDot(mx, my, 2)) {
+            if (onDot(mx, my, 1)) {
                 editingBrightness = true;
                 return true;
             }
             if (button == 0 && colorsOpen) {
                 for (int n = 0; n < COLOR_NAMES.length; n++) {
-                    if (onDot(mx, my, 5 + n)) {
+                    if (onDot(mx, my, 4 + n)) {
                         color = n;
                         return true;
                     }
