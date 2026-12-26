@@ -23,7 +23,7 @@ import java.nio.file.Path;
 import java.util.Properties;
 
 public class MenuScreen extends Screen {
-    private static final String[] CATEGORIES = {"Main", "Game", "Visuals", "HUD"};
+    private static final String[] CATEGORIES = {"Player", "Game", "Visuals", "HUD"};
     private static final int GAME = 1;
     private static final int VISUALS = 2;
     private static final int TAB_WIDTH = 60;
