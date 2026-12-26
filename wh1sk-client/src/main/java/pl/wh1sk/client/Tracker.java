@@ -9,14 +9,31 @@ import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.util.math.Vec3d;
 
-public class Tracker {
+public final class Tracker {
 
     public static boolean enabled = false;
 
     private static final double RANGE = 100.0;
+    private static boolean registered = false;
+
+    private Tracker() {
+    }
 
     public static void register() {
+        if (registered) {
+            return;
+        }
+
+        registered = true;
         WorldRenderEvents.AFTER_ENTITIES.register(Tracker::render);
+    }
+
+    public static void setEnabled(boolean value) {
+        enabled = value;
+    }
+
+    public static boolean isEnabled() {
+        return enabled;
     }
 
     private static void render(WorldRenderContext context) {
@@ -24,9 +41,10 @@ public class Tracker {
         MinecraftClient client = MinecraftClient.getInstance();
 
         if (!enabled
-                || context.consumers() == null
                 || client.player == null
                 || client.world == null
+                || context.consumers() == null
+                || context.matrixStack() == null
                 || client.options.hudHidden) {
             return;
         }
@@ -35,62 +53,68 @@ public class Tracker {
 
         Vec3d camera = context.camera().getPos();
 
-        Vec3d from = client.player
-                .getCameraPosVec(tickDelta)
-                .subtract(camera);
+        MatrixStack matrices = context.matrixStack();
+        MatrixStack.Entry entry = matrices.peek();
 
-        MatrixStack.Entry entry = context.matrixStack().peek();
-
-        VertexConsumer out = context.consumers()
+        VertexConsumer lines = context.consumers()
                 .getBuffer(RenderLayer.getLines());
 
-        for (PlayerEntity player : client.world.getPlayers()) {
+        Vec3d start = Vec3d.ZERO;
 
-            if (player == client.player
-                    || player.isInvisible()
-                    || player.isSpectator()
-                    || client.player.squaredDistanceTo(player) > RANGE * RANGE) {
+        for (PlayerEntity target : client.world.getPlayers()) {
+
+            if (target == client.player) {
                 continue;
             }
 
-            Vec3d middle = player.getLerpedPos(tickDelta)
-                    .add(0, player.getHeight() / 2.0, 0)
+            if (target.isInvisible()
+                    || target.isSpectator()) {
+                continue;
+            }
+
+            if (client.player.squaredDistanceTo(target)
+                    > RANGE * RANGE) {
+                continue;
+            }
+
+            Vec3d targetPos = target.getLerpedPos(tickDelta)
+                    .add(0.0, target.getHeight() / 2.0, 0.0)
                     .subtract(camera);
 
-            Vec3d difference = middle.subtract(from);
+            Vec3d difference = targetPos.subtract(start);
 
             if (difference.lengthSquared() < 0.0001) {
                 continue;
             }
 
-            Vec3d dir = difference.normalize();
+            Vec3d direction = difference.normalize();
 
-            out.vertex(
+            lines.vertex(
                     entry.getPositionMatrix(),
-                    (float) from.x,
-                    (float) from.y,
-                    (float) from.z
+                    (float) start.x,
+                    (float) start.y,
+                    (float) start.z
             )
-            .color(255, 255, 255, 220)
+            .color(255, 255, 255, 255)
             .normal(
                     entry,
-                    (float) dir.x,
-                    (float) dir.y,
-                    (float) dir.z
+                    (float) direction.x,
+                    (float) direction.y,
+                    (float) direction.z
             );
 
-            out.vertex(
+            lines.vertex(
                     entry.getPositionMatrix(),
-                    (float) middle.x,
-                    (float) middle.y,
-                    (float) middle.z
+                    (float) targetPos.x,
+                    (float) targetPos.y,
+                    (float) targetPos.z
             )
-            .color(255, 255, 255, 220)
+            .color(255, 255, 255, 255)
             .normal(
                     entry,
-                    (float) dir.x,
-                    (float) dir.y,
-                    (float) dir.z
+                    (float) direction.x,
+                    (float) direction.y,
+                    (float) direction.z
             );
         }
     }
