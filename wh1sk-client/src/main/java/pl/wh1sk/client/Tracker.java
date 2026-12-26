@@ -10,6 +10,7 @@ import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.util.math.Vec3d;
 
 public class Tracker {
+
     public static boolean enabled = false;
 
     private static final double RANGE = 100;
@@ -19,6 +20,7 @@ public class Tracker {
     }
 
     private static void render(WorldRenderContext context) {
+
         MinecraftClient client = MinecraftClient.getInstance();
 
         if (!enabled
@@ -33,7 +35,7 @@ public class Tracker {
 
         Vec3d camera = context.camera().getPos();
 
-        // Początek linii przy oczach Twojej postaci
+        // Pozycja oczu gracza
         Vec3d from = client.player
                 .getCameraPosVec(tickDelta)
                 .subtract(camera);
@@ -41,7 +43,7 @@ public class Tracker {
         MatrixStack.Entry entry = context.matrixStack().peek();
 
         VertexConsumer out = context.consumers()
-                .getBuffer(RenderLayer.getLines());
+                .getBuffer(RenderLayer.getDebugLineStrip(1.0));
 
         for (PlayerEntity player : client.world.getPlayers()) {
 
@@ -53,7 +55,7 @@ public class Tracker {
                 continue;
             }
 
-            // Środek przeciwnika
+            // Środek gracza
             Vec3d middle = player.getLerpedPos(tickDelta)
                     .add(0, player.getHeight() / 2.0, 0)
                     .subtract(camera);
@@ -72,8 +74,7 @@ public class Tracker {
                     (float) from.x,
                     (float) from.y,
                     (float) from.z
-            )
-                    .color(255, 255, 255, 220)
+            ).color(255, 255, 255, 220)
                     .normal(entry,
                             (float) dir.x,
                             (float) dir.y,
@@ -85,8 +86,7 @@ public class Tracker {
                     (float) middle.x,
                     (float) middle.y,
                     (float) middle.z
-            )
-                    .color(255, 255, 255, 220)
+            ).color(255, 255, 255, 220)
                     .normal(entry,
                             (float) dir.x,
                             (float) dir.y,
