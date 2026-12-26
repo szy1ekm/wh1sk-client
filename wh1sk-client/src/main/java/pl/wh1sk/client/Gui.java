@@ -105,8 +105,8 @@ public class Gui {
         x -= Math.round((1 - p) * 10);
         fill = fade(fill, p);
 
-        if (w == h) {
-            circle(context, text, x, y, w, fill, label, a, p);
+        if (h >= 30) { // duże przyciski to owale
+            oval(context, text, x, y, w, h, fill, label, a, p);
             return;
         }
 
@@ -132,25 +132,50 @@ public class Gui {
         }
     }
 
-    private static void circle(DrawContext context, TextRenderer text, int x, int y, int size,
-                               int fill, String label, float[] a, float p) {
+    private static void oval(DrawContext context, TextRenderer text, int x, int y, int w, int h,
+                             int fill, String label, float[] a, float p) {
         int ring = mix(readable(fill), 0xFF35C759, a[4]); // zielona obwódka = włączone
-        if (a[3] > 0.05f) round(context, x - 2, y - 2, size + 4, size + 4, fade(0x60FFFFFF, a[3] * p));
-        round(context, x, y, size, size, fade(ring, p));
-        round(context, x + 2, y + 2, size - 4, size - 4, fill);
+        if (a[3] > 0.05f) ellipse(context, x - 2, y - 2, w + 4, h + 4, fade(0x60FFFFFF, a[3] * p));
+        ellipse(context, x, y, w, h, fade(ring, p));
+        ellipse(context, x + 2, y + 2, w - 4, h - 4, fill);
 
         String[] lines = label.replace(": ON", "").replace(": OFF", "").replace(":", "").split(" ");
-        int top = y + (size - lines.length * 10) / 2 + 1;
+        int top = y + (h - lines.length * 10) / 2 + 1;
         for (int i = 0; i < lines.length; i++) {
             Text line = smooth(lines[i]);
             int width = text.getWidth(line);
-            float k = Math.min(1f, (size - 8f) / Math.max(1, width)); // długie słowa mniejsze
+            float k = Math.min(1f, (w - 10f) / Math.max(1, width)); // długie słowa mniejsze
             context.getMatrices().push();
-            context.getMatrices().translate(x + size / 2f, top + i * 10f, 0f);
+            context.getMatrices().translate(x + w / 2f, top + i * 10f, 0f);
             context.getMatrices().scale(k, k, 1f);
             context.drawText(text, line, -width / 2, 0, fade(readable(fill), p), false);
             context.getMatrices().pop();
         }
+    }
+
+    // wygładzona elipsa w prawdziwych pikselach ekranu
+    private static void ellipse(DrawContext context, int x, int y, int w, int h, int color) {
+        float f = (float) MinecraftClient.getInstance().getWindow().getScaleFactor()
+                * context.getMatrices().peek().getPositionMatrix().m00();
+        int width = Math.round(w * f);
+        int height = Math.round(h * f);
+
+        context.getMatrices().push();
+        context.getMatrices().translate((float) x, (float) y, 0f);
+        context.getMatrices().scale(1 / f, 1 / f, 1f);
+        for (int row = 0; row < height; row++) {
+            float d = (row + 0.5f) / height * 2 - 1;
+            float in = width / 2f * (1 - (float) Math.sqrt(Math.max(0, 1 - d * d)));
+            int full = (int) Math.ceil(in);
+            context.fill(full, row, width - full, row + 1, color);
+            float part = full - in;
+            if (part > 0.02f) {
+                int soft = (Math.round((color >>> 24) * part) << 24) | (color & 0xFFFFFF);
+                context.fill(full - 1, row, full, row + 1, soft);
+                context.fill(width - full, row, width - full + 1, row + 1, soft);
+            }
+        }
+        context.getMatrices().pop();
     }
 
     // gładka czcionka z assets/wh1sk/font
