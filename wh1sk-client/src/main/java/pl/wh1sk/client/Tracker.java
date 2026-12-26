@@ -13,7 +13,7 @@ public class Tracker {
 
     public static boolean enabled = false;
 
-    private static final double RANGE = 100;
+    private static final double RANGE = 100.0;
 
     public static void register() {
         WorldRenderEvents.AFTER_ENTITIES.register(Tracker::render);
@@ -48,7 +48,6 @@ public class Tracker {
 
             if (player == client.player
                     || player.isInvisible()
-                    || player.isSneaking()
                     || player.isSpectator()
                     || client.player.squaredDistanceTo(player) > RANGE * RANGE) {
                 continue;
@@ -71,22 +70,28 @@ public class Tracker {
                     (float) from.x,
                     (float) from.y,
                     (float) from.z
-            ).color(255, 255, 255, 220)
-                    .normal(entry,
-                            (float) dir.x,
-                            (float) dir.y,
-                            (float) dir.z);
+            )
+            .color(255, 255, 255, 220)
+            .normal(
+                    entry,
+                    (float) dir.x,
+                    (float) dir.y,
+                    (float) dir.z
+            );
 
             out.vertex(
                     entry.getPositionMatrix(),
                     (float) middle.x,
                     (float) middle.y,
                     (float) middle.z
-            ).color(255, 255, 255, 220)
-                    .normal(entry,
-                            (float) dir.x,
-                            (float) dir.y,
-                            (float) dir.z);
+            )
+            .color(255, 255, 255, 220)
+            .normal(
+                    entry,
+                    (float) dir.x,
+                    (float) dir.y,
+                    (float) dir.z
+            );
         }
     }
 }
