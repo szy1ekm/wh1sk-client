@@ -81,6 +81,7 @@ public class MenuScreen extends Screen {
     private boolean editingBrightness = false;
     private boolean editingGlow = false;
     private boolean editingKnife = false;
+    private boolean editingEffect = false;
     private boolean editingBinds = false;
     private String waiting = null; // moduł, który czeka na klawisz
 
@@ -98,6 +99,7 @@ public class MenuScreen extends Screen {
 
     // rejestruje napisy na ekranie
     static {
+        HitEffect.register();
         HudRenderCallback.EVENT.register((context, tickCounter) -> renderStats(context));
         HudRenderCallback.EVENT.register((context, tickCounter) -> pollBinds());
     }
@@ -160,6 +162,8 @@ public class MenuScreen extends Screen {
         p.setProperty("glow.style", String.valueOf(Glow.style));
         p.setProperty("knife.enabled", String.valueOf(Knife.enabled));
         p.setProperty("knife.style", String.valueOf(Knife.style));
+        p.setProperty("effect.enabled", String.valueOf(HitEffect.enabled));
+        p.setProperty("effect.style", String.valueOf(HitEffect.style));
         p.setProperty("knife.key", String.valueOf(Knife.inspectKey));
         p.setProperty("nameprotect.enabled", String.valueOf(NameProtect.enabled));
         p.setProperty("binds.enabled", String.valueOf(bindsOn));
@@ -209,6 +213,8 @@ public class MenuScreen extends Screen {
         Glow.style = (int) number(p, "glow.style", 0, 0, Glow.STYLES.length - 1);
         Knife.enabled = Boolean.parseBoolean(p.getProperty("knife.enabled"));
         Knife.style = (int) number(p, "knife.style", 0, 0, Knife.STYLES.length - 1);
+        HitEffect.enabled = Boolean.parseBoolean(p.getProperty("effect.enabled"));
+        HitEffect.style = (int) number(p, "effect.style", 0, 0, HitEffect.STYLES.length - 1);
         Knife.inspectKey = (int) number(p, "knife.key", GLFW.GLFW_KEY_F, GLFW.GLFW_KEY_SPACE, GLFW.GLFW_KEY_LAST);
         NameProtect.enabled = Boolean.parseBoolean(p.getProperty("nameprotect.enabled"));
         bindsOn = Boolean.parseBoolean(p.getProperty("binds.enabled", "true"));
@@ -270,6 +276,7 @@ public class MenuScreen extends Screen {
             case "View Model" -> ViewModel.enabled = !ViewModel.enabled;
             case "Glow" -> Glow.enabled = !Glow.enabled;
             case "Knife" -> Knife.enabled = !Knife.enabled;
+            case "Effect" -> HitEffect.enabled = !HitEffect.enabled;
             case "NameProtect" -> NameProtect.enabled = !NameProtect.enabled;
             default -> {
                 for (Module module : ModuleManager.MODULES) {
@@ -299,6 +306,7 @@ public class MenuScreen extends Screen {
         } else if (selected == VISUALS) {
             if (onDot(mx, my, 2)) return "Glow";
             if (onDot(mx, my, 3)) return "Knife";
+            if (onDot(mx, my, 4)) return "Effect";
         }
         return null;
     }
@@ -677,7 +685,7 @@ public class MenuScreen extends Screen {
         Gui.mouse((mouseX - left()) / scale(), (mouseY - top()) / scale());
         Gui.panel(context, textRenderer, w, panelHeight(), shade(theme[0]), shade(theme[1]), title.getString());
 
-        Gui.view(selected + " " + (editing == null ? "" : editing.name) + editingView + editingBrightness + editingGlow + editingKnife + editingBinds);
+        Gui.view(selected + " " + (editing == null ? "" : editing.name) + editingView + editingBrightness + editingGlow + editingKnife + editingBinds + editingEffect);
         if (!inSettings()) { // w ustawieniach jest tylko przycisk "Wróć"
             for (int i = 0; i < CATEGORIES.length; i++) {
                 box(context, catX(i), 26, CAT_W, CAT_H, i == selected ? theme[1] : theme[2], CATEGORIES[i]);
@@ -739,6 +747,11 @@ public class MenuScreen extends Screen {
             for (int i = 0; i < Knife.STYLES.length; i++) {
                 box(context, 10, 68 + i * 22, w - 20, 20, i == Knife.style ? theme[1] : theme[2], Knife.STYLES[i]);
             }
+        } else if (editingEffect) {
+            box(context, 10, 46, w - 20, 20, theme[1], "< Wróć (Effect)");
+            for (int i = 0; i < HitEffect.STYLES.length; i++) {
+                box(context, 10, 68 + i * 22, w - 20, 20, i == HitEffect.style ? theme[1] : theme[2], HitEffect.STYLES[i]);
+            }
         } else if (editingGlow) {
             box(context, 10, 46, w - 20, 20, theme[1], "< Wróć (Glow)");
             for (int i = 0; i < Glow.STYLES.length; i++) {
@@ -772,9 +785,10 @@ public class MenuScreen extends Screen {
             circle(context, 1, false, "Jasność: " + brightness + "%");
             circle(context, 2, Glow.enabled, "Glow" + (Glow.enabled ? ": ON" : ": OFF"));
             circle(context, 3, Knife.enabled, "Knife" + (Knife.enabled ? ": ON" : ": OFF"));
+            circle(context, 4, HitEffect.enabled, "Effect" + (HitEffect.enabled ? ": ON" : ": OFF"));
             if (colorsOpen) {
                 for (int n = 0; n < COLOR_NAMES.length; n++) {
-                    circle(context, 4 + n, n == color, COLOR_NAMES[n] + (n == color ? ": ON" : ": OFF"));
+                    circle(context, 5 + n, n == color, COLOR_NAMES[n] + (n == color ? ": ON" : ": OFF"));
                 }
             }
         }
@@ -821,7 +835,7 @@ public class MenuScreen extends Screen {
     }
 
     private boolean inSettings() {
-        return editing != null || editingView || editingBrightness || editingGlow || editingKnife || editingBinds;
+        return editing != null || editingView || editingBrightness || editingGlow || editingKnife || editingBinds || editingEffect;
     }
 
     private boolean onDot(double mx, double my, int n) {
@@ -935,6 +949,22 @@ public class MenuScreen extends Screen {
         return false;
     }
 
+    private boolean clickEffect(double mx, double my) {
+        int w = panelWidth();
+        if (inside(mx, my, 10, 46, w - 20, 20)) {
+            editingEffect = false;
+            return true;
+        }
+        for (int i = 0; i < HitEffect.STYLES.length; i++) {
+            if (inside(mx, my, 10, 68 + i * 22, w - 20, 20)) {
+                HitEffect.style = i;
+                HitEffect.enabled = true;
+                return true;
+            }
+        }
+        return false;
+    }
+
     private boolean clickGlow(double mx, double my) {
         int w = panelWidth();
         if (inside(mx, my, 10, 46, w - 20, 20)) {
@@ -980,6 +1010,7 @@ public class MenuScreen extends Screen {
                 editingBrightness = false;
                 editingGlow = false;
                 editingKnife = false;
+                editingEffect = false;
                 waiting = null;
                 return true;
             }
@@ -998,7 +1029,7 @@ public class MenuScreen extends Screen {
         if (inSettings()) {
             boolean used = button == 0 && (editing != null ? clickSettings(mx, my)
                     : editingView ? clickView(mx, my)
-                    : editingGlow ? clickGlow(mx, my) : editingKnife ? clickKnife(mx, my) : clickBrightness(mx, my));
+                    : editingGlow ? clickGlow(mx, my) : editingEffect ? clickEffect(mx, my) : editingKnife ? clickKnife(mx, my) : clickBrightness(mx, my));
             if (used) return true;
             return super.mouseClicked(mouseX, mouseY, button);
         }
@@ -1055,6 +1086,11 @@ public class MenuScreen extends Screen {
                 if (button == 1) editingKnife = true;
                 return true;
             }
+            if (onDot(mx, my, 4)) {
+                if (button == 0) HitEffect.enabled = !HitEffect.enabled;
+                if (button == 1) editingEffect = true;
+                return true;
+            }
             // Glow: lewy włącza, prawy otwiera wybór koloru
             if (onDot(mx, my, 2)) {
                 if (button == 0) Glow.enabled = !Glow.enabled;
@@ -1072,7 +1108,7 @@ public class MenuScreen extends Screen {
             }
             if (button == 0 && colorsOpen) {
                 for (int n = 0; n < COLOR_NAMES.length; n++) {
-                    if (onDot(mx, my, 4 + n)) {
+                    if (onDot(mx, my, 5 + n)) {
                         color = n;
                         return true;
                     }
