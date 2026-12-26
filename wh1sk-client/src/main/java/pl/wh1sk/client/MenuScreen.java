@@ -451,11 +451,14 @@ public class MenuScreen extends Screen {
         Gui.mouse((mouseX - left()) / scale(), (mouseY - top()) / scale());
         Gui.panel(context, textRenderer, w, panelHeight(), shade(theme[0]), shade(theme[1]), title.getString());
 
-        for (int i = 0; i < CATEGORIES.length; i++) {
-            box(context, tabX(i), 27, TAB_WIDTH, 13, i == selected ? theme[1] : theme[2], CATEGORIES[i]);
+        Gui.view(selected + " " + (editing == null ? "" : editing.name) + editingView + editingBrightness + editingGlow);
+        if (!inSettings()) { // w ustawieniach jest tylko przycisk "Wróć"
+            for (int i = 0; i < CATEGORIES.length; i++) {
+                box(context, catX(i), 26, CAT, CAT, i == selected ? theme[1] : theme[2], CATEGORIES[i]);
+            }
         }
 
-        int y = 46;
+        int y = 68;
         int half = (w - 24) / 2;
         int right = 14 + half;
         if (editing != null) {
@@ -506,30 +509,24 @@ public class MenuScreen extends Screen {
                 box(context, 10, y, w - 20, 20, theme[2], "Brak modułów");
             }
         } else if (selected == GAME) {
-            // lewa kolumna
-            for (int i = 0; i < STATS.length; i++) {
-                String label = STATS[i] + (statOn[i] ? ": ON" : ": OFF");
-                box(context, 10, y + i * 22, half, 20, statOn[i] ? theme[1] : theme[2], label);
+            for (int n = 0; n < STATS.length; n++) {
+                circle(context, n, statOn[n], STATS[n] + (statOn[n] ? ": ON" : ": OFF"));
             }
-            toggleBox(context, POTIONS, 10, 112, half);
-            toggleBox(context, USE, 10, 134, half);
-            // prawa kolumna
-            toggleBox(context, ARMOR, right, 46, half);
-            box(context, right, 68, half, 20, ViewModel.enabled ? theme[1] : theme[2],
-                    "View Model" + (ViewModel.enabled ? ": ON" : ": OFF"));
-            toggleBox(context, CPS, right, 90, half);
-            toggleBox(context, HOUR, right, 112, half);
+            toggleCircle(context, POTIONS, 3);
+            toggleCircle(context, USE, 4);
+            toggleCircle(context, ARMOR, 5);
+            circle(context, 6, ViewModel.enabled, "View Model" + (ViewModel.enabled ? ": ON" : ": OFF"));
+            toggleCircle(context, CPS, 7);
+            toggleCircle(context, HOUR, 8);
         } else if (selected == HUD) {
-            toggleBox(context, INVENTORY, 10, 46, w - 20);
+            toggleCircle(context, INVENTORY, 2);
         } else if (selected == VISUALS) {
-            box(context, 10, y, half, 20, theme[2], "Kolor: " + COLOR_NAMES[color]);
-            box(context, right, y, half, 20, theme[2], "Jasność: " + brightness + "%");
-            box(context, right, 68, half, 20, Glow.enabled ? theme[1] : theme[2],
-                    "Glow" + (Glow.enabled ? ": ON" : ": OFF"));
+            circle(context, 1, false, "Kolor: " + COLOR_NAMES[color]);
+            circle(context, 2, false, "Jasność: " + brightness + "%");
+            circle(context, 3, Glow.enabled, "Glow" + (Glow.enabled ? ": ON" : ": OFF"));
             if (colorsOpen) {
-                for (int i = 0; i < COLOR_NAMES.length; i++) {
-                    y += 22;
-                    box(context, 10, y, half, 20, i == color ? theme[1] : theme[2], COLOR_NAMES[i]);
+                for (int n = 0; n < COLOR_NAMES.length; n++) {
+                    circle(context, 5 + n, n == color, COLOR_NAMES[n]);
                 }
             }
         }
@@ -547,14 +544,48 @@ public class MenuScreen extends Screen {
         }
     }
 
-    private void toggleBox(DrawContext context, HudItem e, int x, int y, int w) {
-        box(context, x, y, w, 20, e.on ? THEMES[color][1] : THEMES[color][2],
-                e.name + (e.on ? ": ON" : ": OFF"));
+    // koła: kategorie u góry, moduły w siatce po 5
+    private static final int CAT = 36;
+    private static final int DOT = 48;
+
+    private int catX(int i) {
+        int total = CATEGORIES.length * CAT + (CATEGORIES.length - 1) * 14;
+        return (panelWidth() - total) / 2 + i * (CAT + 14);
+    }
+
+    private int dotX(int n) {
+        return (panelWidth() - (5 * DOT + 4 * 10)) / 2 + (n % 5) * (DOT + 10);
+    }
+
+    private int dotY(int n) {
+        return 68 + (n / 5) * (DOT + 6);
+    }
+
+    private boolean inSettings() {
+        return editing != null || editingView || editingBrightness || editingGlow;
+    }
+
+    private static boolean insideCircle(double mx, double my, int x, int y, int size) {
+        double dx = mx - x - size / 2.0;
+        double dy = my - y - size / 2.0;
+        return dx * dx + dy * dy <= size * size / 4.0;
+    }
+
+    private boolean onDot(double mx, double my, int n) {
+        return insideCircle(mx, my, dotX(n), dotY(n), DOT);
+    }
+
+    private void circle(DrawContext context, int n, boolean active, String label) {
+        box(context, dotX(n), dotY(n), DOT, DOT, active ? THEMES[color][1] : THEMES[color][2], label);
+    }
+
+    private void toggleCircle(DrawContext context, HudItem e, int n) {
+        circle(context, n, e.on, e.name + (e.on ? ": ON" : ": OFF"));
     }
 
     // lewy przycisk włącza, prawy otwiera ustawienia
-    private boolean clickItem(HudItem e, double mx, double my, int x, int y, int w, int button) {
-        if (!inside(mx, my, x, y, w, 20)) return false;
+    private boolean clickItem(HudItem e, double mx, double my, int n, int button) {
+        if (!onDot(mx, my, n)) return false;
         if (button == 0) e.on = !e.on;
         if (button == 1) editing = e;
         return true;
@@ -656,7 +687,7 @@ public class MenuScreen extends Screen {
             return true;
         }
         for (int i = 0; i < CATEGORIES.length; i++) {
-            if (button == 0 && inside(mx, my, tabX(i), 27, TAB_WIDTH, 13)) {
+            if (!inSettings() && button == 0 && insideCircle(mx, my, catX(i), 26, CAT)) {
                 selected = i;
                 colorsOpen = false;
                 editing = null;
@@ -674,7 +705,7 @@ public class MenuScreen extends Screen {
             return super.mouseClicked(mouseX, mouseY, button);
         }
         if (selected == 0) {
-            int y = 46;
+            int y = 68;
             for (Module module : ModuleManager.MODULES) {
                 if (button == 0 && inside(mx, my, 10, y, w - 20, 20)) {
                     module.toggle();
@@ -683,16 +714,14 @@ public class MenuScreen extends Screen {
                 y += 22;
             }
         }
-        int half = (w - 24) / 2;
-        int right = 14 + half;
         if (selected == GAME) {
-            for (int i = 0; i < STATS.length; i++) {
-                if (button == 0 && inside(mx, my, 10, 46 + i * 22, half, 20)) {
-                    statOn[i] = !statOn[i];
+            for (int n = 0; n < STATS.length; n++) {
+                if (button == 0 && onDot(mx, my, n)) {
+                    statOn[n] = !statOn[n];
                     return true;
                 }
             }
-            if (inside(mx, my, right, 68, half, 20)) {
+            if (onDot(mx, my, 6)) {
                 if (button == 0) ViewModel.enabled = !ViewModel.enabled;
                 if (button == 1) {
                     editingView = true;
@@ -700,33 +729,33 @@ public class MenuScreen extends Screen {
                 }
                 return true;
             }
-            if (clickItem(POTIONS, mx, my, 10, 112, half, button)) return true;
-            if (clickItem(USE, mx, my, 10, 134, half, button)) return true;
-            if (clickItem(ARMOR, mx, my, right, 46, half, button)) return true;
-            if (clickItem(CPS, mx, my, right, 90, half, button)) return true;
-            if (clickItem(HOUR, mx, my, right, 112, half, button)) return true;
+            if (clickItem(POTIONS, mx, my, 3, button)) return true;
+            if (clickItem(USE, mx, my, 4, button)) return true;
+            if (clickItem(ARMOR, mx, my, 5, button)) return true;
+            if (clickItem(CPS, mx, my, 7, button)) return true;
+            if (clickItem(HOUR, mx, my, 8, button)) return true;
         }
-        if (selected == HUD && clickItem(INVENTORY, mx, my, 10, 46, w - 20, button)) return true;
+        if (selected == HUD && clickItem(INVENTORY, mx, my, 2, button)) return true;
         if (selected == VISUALS) {
             // Glow: lewy włącza, prawy otwiera wybór koloru
-            if (inside(mx, my, right, 68, half, 20)) {
+            if (onDot(mx, my, 3)) {
                 if (button == 0) Glow.enabled = !Glow.enabled;
                 if (button == 1) editingGlow = true;
                 return true;
             }
             // prawy przycisk rozwija i zwija listę
-            if (button == 1 && inside(mx, my, 10, 46, half, 20)) {
+            if (button == 1 && onDot(mx, my, 1)) {
                 colorsOpen = !colorsOpen;
                 return true;
             }
-            if (inside(mx, my, right, 46, half, 20)) {
+            if (onDot(mx, my, 2)) {
                 editingBrightness = true;
                 return true;
             }
             if (button == 0 && colorsOpen) {
-                for (int i = 0; i < COLOR_NAMES.length; i++) {
-                    if (inside(mx, my, 10, 68 + i * 22, half, 20)) {
-                        color = i;
+                for (int n = 0; n < COLOR_NAMES.length; n++) {
+                    if (onDot(mx, my, 5 + n)) {
+                        color = n;
                         return true;
                     }
                 }
