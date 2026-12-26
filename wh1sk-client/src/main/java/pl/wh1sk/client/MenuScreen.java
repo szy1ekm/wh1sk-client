@@ -53,12 +53,13 @@ public class MenuScreen extends Screen {
     private static final HudItem CPS = new HudItem("CPS");
     private static final HudItem HOUR = new HudItem("Hour");
     private static final HudItem USE = new HudItem("Use");
+    private static final HudItem COORDS = new HudItem("Koordynaty");
     private static final HudItem FPS_POS = new HudItem("FPS");
     private static final HudItem PING_POS = new HudItem("Ping");
     private static final HudItem TPS_POS = new HudItem("TPS");
     private static final HudItem[] STAT_ITEMS = {FPS_POS, PING_POS, TPS_POS};
-    private static final HudItem[] HUD_ITEMS = {INVENTORY, POTIONS, ARMOR, CPS, HOUR, USE};
-    private static final HudItem[] MOVABLE = {INVENTORY, POTIONS, ARMOR, CPS, HOUR, USE, FPS_POS, PING_POS, TPS_POS};
+    private static final HudItem[] HUD_ITEMS = {INVENTORY, POTIONS, ARMOR, CPS, HOUR, USE, COORDS};
+    private static final HudItem[] MOVABLE = {INVENTORY, POTIONS, ARMOR, CPS, HOUR, USE, COORDS, FPS_POS, PING_POS, TPS_POS};
 
     private boolean hudEdit = false; // otwarty edytor HUD
     private HudItem grabbed = null; // element ciągnięty myszą
@@ -279,7 +280,7 @@ public class MenuScreen extends Screen {
             }
         } else if (selected == GAME) {
             String[] names = {STATS[0], STATS[1], STATS[2], POTIONS.name, USE.name, ARMOR.name,
-                    "View Model", CPS.name, HOUR.name};
+                    "View Model", CPS.name, HOUR.name, COORDS.name};
             for (int n = 0; n < names.length; n++) {
                 if (onDot(mx, my, n)) return names[n];
             }
@@ -339,6 +340,7 @@ public class MenuScreen extends Screen {
         }
         if (HOUR.on) drawHour(context, client);
         if (USE.on) drawUse(context, client, false);
+        if (COORDS.on) drawCoords(context, client);
         for (int i = 0; i < STATS.length; i++) {
             if (statOn[i]) drawStat(context, client, i);
         }
@@ -374,6 +376,7 @@ public class MenuScreen extends Screen {
         if (CPS.on) drawCps(context, client);
         if (HOUR.on) drawHour(context, client);
         if (USE.on) drawUse(context, client, true);
+        if (COORDS.on) drawCoords(context, client);
         for (int i = 0; i < STATS.length; i++) {
             if (statOn[i]) drawStat(context, client, i);
         }
@@ -549,6 +552,14 @@ public class MenuScreen extends Screen {
 
     private static void drawCps(DrawContext context, MinecraftClient client) {
         drawLabel(context, client, CPS, "CPS: " + leftClicks.size() + " | " + rightClicks.size(), 5, 45);
+    }
+
+    // pozycja twojego gracza
+    private static void drawCoords(DrawContext context, MinecraftClient client) {
+        if (client.player == null) return;
+        String text = "X: " + client.player.getBlockX() + "  Y: " + client.player.getBlockY()
+                + "  Z: " + client.player.getBlockZ();
+        drawLabel(context, client, COORDS, text, 5, 60);
     }
 
     private static void drawHour(DrawContext context, MinecraftClient client) {
@@ -739,6 +750,7 @@ public class MenuScreen extends Screen {
             circle(context, 6, ViewModel.enabled, "View Model" + (ViewModel.enabled ? ": ON" : ": OFF"));
             toggleCircle(context, CPS, 7);
             toggleCircle(context, HOUR, 8);
+            toggleCircle(context, COORDS, 9);
         } else if (selected == HUD) {
             toggleCircle(context, INVENTORY, 0);
             circle(context, 1, false, "Edytor HUD");
@@ -769,6 +781,7 @@ public class MenuScreen extends Screen {
             if (editing == CPS) drawCps(context, client);
             if (editing == HOUR) drawHour(context, client);
             if (editing == USE) drawUse(context, client, true);
+            if (editing == COORDS) drawCoords(context, client);
         }
     }
 
@@ -1009,6 +1022,7 @@ public class MenuScreen extends Screen {
             if (clickItem(ARMOR, mx, my, 5, button)) return true;
             if (clickItem(CPS, mx, my, 7, button)) return true;
             if (clickItem(HOUR, mx, my, 8, button)) return true;
+            if (clickItem(COORDS, mx, my, 9, button)) return true;
         }
         if (selected == HUD && clickItem(INVENTORY, mx, my, 0, button)) return true;
         if (selected == HUD && button == 0 && onDot(mx, my, 1)) {
