@@ -89,6 +89,7 @@ public class MenuScreen extends Screen {
     private boolean editingEffect = false;
     private boolean editingBinds = false;
     private boolean editingAntiTrap = false;
+    private boolean editingHitColor = false;
     private String waiting = null; // moduł, który czeka na klawisz
 
     private static boolean noSignGui = false; // nie otwiera edycji tabliczek
@@ -109,6 +110,7 @@ public class MenuScreen extends Screen {
         HitEffect.register();
         AntiTrap.register();
         NameTags.register();
+        HitColor.register();
         // zamyka okno tabliczki od razu po otwarciu (tekst zostaje bez zmian)
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (noSignGui
@@ -186,6 +188,8 @@ public class MenuScreen extends Screen {
         p.setProperty("nosigngui.enabled", String.valueOf(noSignGui));
         p.setProperty("nametags.enabled", String.valueOf(NameTags.enabled));
         p.setProperty("nametags.percent", String.valueOf(NameTags.percent));
+        p.setProperty("hitcolor.enabled", String.valueOf(HitColor.enabled));
+        p.setProperty("hitcolor.style", String.valueOf(HitColor.style));
         p.setProperty("nameprotect.enabled", String.valueOf(NameProtect.enabled));
         p.setProperty("binds.enabled", String.valueOf(bindsOn));
         for (var bind : BINDS.entrySet()) p.setProperty("bind." + bind.getKey(), String.valueOf(bind.getValue()));
@@ -238,6 +242,8 @@ public class MenuScreen extends Screen {
         HitEffect.style = (int) number(p, "effect.style", 0, 0, HitEffect.STYLES.length - 1);
         Knife.inspectKey = (int) number(p, "knife.key", GLFW.GLFW_KEY_F, GLFW.GLFW_KEY_SPACE, GLFW.GLFW_KEY_LAST);
         NameProtect.enabled = Boolean.parseBoolean(p.getProperty("nameprotect.enabled"));
+        HitColor.enabled = Boolean.parseBoolean(p.getProperty("hitcolor.enabled"));
+        HitColor.style = (int) number(p, "hitcolor.style", 4, 0, HitColor.STYLES.length - 1);
         NameTags.enabled = Boolean.parseBoolean(p.getProperty("nametags.enabled"));
         NameTags.percent = Boolean.parseBoolean(p.getProperty("nametags.percent", "true"));
         noSignGui = Boolean.parseBoolean(p.getProperty("nosigngui.enabled"));
@@ -308,6 +314,7 @@ public class MenuScreen extends Screen {
             case "AntiTrap" -> AntiTrap.enabled = !AntiTrap.enabled;
             case "NoSignGui" -> noSignGui = !noSignGui;
             case "NameTags" -> NameTags.enabled = !NameTags.enabled;
+            case "HitColor" -> HitColor.enabled = !HitColor.enabled;
             case "NameProtect" -> NameProtect.enabled = !NameProtect.enabled;
             default -> {
                 for (Module module : ModuleManager.MODULES) {
@@ -324,6 +331,7 @@ public class MenuScreen extends Screen {
             if (onDot(mx, my, 2)) return "AntiTrap";
             if (onDot(mx, my, 3)) return "NoSignGui";
             if (onDot(mx, my, 4)) return "NameTags";
+            if (onDot(mx, my, 5)) return "HitColor";
             int y = 112;
             for (Module module : ModuleManager.MODULES) {
                 if (inside(mx, my, 10, y, panelWidth() - 20, 20)) return module.getName();
@@ -488,6 +496,7 @@ public class MenuScreen extends Screen {
             if (module.isEnabled()) names.add(module.getName());
         }
         if (NameProtect.enabled) names.add("NameProtect");
+        if (HitColor.enabled) names.add("HitColor");
         if (NameTags.enabled) names.add("NameTags");
         if (noSignGui) names.add("NoSignGui");
         if (AntiTrap.enabled) names.add("AntiTrap");
@@ -850,7 +859,7 @@ public class MenuScreen extends Screen {
         Gui.mouse((mouseX - left()) / scale(), (mouseY - top()) / scale());
         Gui.panel(context, textRenderer, w, panelHeight(), shade(theme[0]), shade(theme[1]), title.getString());
 
-        Gui.view(selected + " " + (editing == null ? "" : editing.name) + editingView + editingBrightness + editingGlow + editingKnife + editingBinds + editingEffect + editingAntiTrap);
+        Gui.view(selected + " " + (editing == null ? "" : editing.name) + editingView + editingBrightness + editingGlow + editingKnife + editingBinds + editingEffect + editingAntiTrap + editingHitColor);
         if (!inSettings()) { // w ustawieniach jest tylko przycisk "Wróć"
             for (int i = 0; i < CATEGORIES.length; i++) {
                 box(context, catX(i), 26, CAT_W, CAT_H, i == selected ? theme[1] : theme[2], CATEGORIES[i]);
@@ -912,6 +921,12 @@ public class MenuScreen extends Screen {
             for (int i = 0; i < Knife.STYLES.length; i++) {
                 box(context, 10, 68 + i * 22, w - 20, 20, i == Knife.style ? theme[1] : theme[2], Knife.STYLES[i]);
             }
+        } else if (editingHitColor) {
+            box(context, 10, 46, w - 20, 20, theme[1], "< Wróć (HitColor)");
+            for (int i = 0; i < HitColor.STYLES.length; i++) { // dwie kolumny
+                box(context, i % 2 == 0 ? 10 : right, 68 + (i / 2) * 22, half, 20,
+                        i == HitColor.style ? theme[1] : theme[2], HitColor.STYLES[i]);
+            }
         } else if (editingAntiTrap) {
             box(context, 10, 46, w - 20, 20, theme[1], "< Wróć (AntiTrap)");
             for (int i = 0; i < AntiTrap.NAMES.length; i++) {
@@ -935,6 +950,7 @@ public class MenuScreen extends Screen {
             circle(context, 3, noSignGui, "NoSignGui" + (noSignGui ? ": ON" : ": OFF"));
             circle(context, 4, NameTags.enabled, "NameTags" + (NameTags.enabled ? ": ON" : ": OFF")
                     + (NameTags.percent ? " (%)" : " (cyfry)"));
+            circle(context, 5, HitColor.enabled, "HitColor" + (HitColor.enabled ? ": ON" : ": OFF"));
             y = 112;
             for (Module module : ModuleManager.MODULES) {
                 String label = module.getName() + (module.isEnabled() ? ": ON" : ": OFF");
@@ -1016,7 +1032,7 @@ public class MenuScreen extends Screen {
     }
 
     private boolean inSettings() {
-        return editing != null || editingView || editingBrightness || editingGlow || editingKnife || editingBinds || editingEffect || editingAntiTrap;
+        return editing != null || editingView || editingBrightness || editingGlow || editingKnife || editingBinds || editingEffect || editingAntiTrap || editingHitColor;
     }
 
     private boolean onDot(double mx, double my, int n) {
@@ -1146,6 +1162,23 @@ public class MenuScreen extends Screen {
         return false;
     }
 
+    private boolean clickHitColor(double mx, double my) {
+        int w = panelWidth();
+        int half = (w - 24) / 2;
+        if (inside(mx, my, 10, 46, w - 20, 20)) {
+            editingHitColor = false;
+            return true;
+        }
+        for (int i = 0; i < HitColor.STYLES.length; i++) {
+            if (inside(mx, my, i % 2 == 0 ? 10 : 14 + half, 68 + (i / 2) * 22, half, 20)) {
+                HitColor.style = i;
+                HitColor.enabled = true;
+                return true;
+            }
+        }
+        return false;
+    }
+
     private boolean clickAntiTrap(double mx, double my) {
         int w = panelWidth();
         if (inside(mx, my, 10, 46, w - 20, 20)) {
@@ -1208,6 +1241,7 @@ public class MenuScreen extends Screen {
                 editingKnife = false;
                 editingEffect = false;
                 editingAntiTrap = false;
+                editingHitColor = false;
                 waiting = null;
                 return true;
             }
@@ -1224,7 +1258,7 @@ public class MenuScreen extends Screen {
             }
         }
         if (inSettings()) {
-            boolean used = button == 0 && (editingAntiTrap ? clickAntiTrap(mx, my) : editing != null ? clickSettings(mx, my)
+            boolean used = button == 0 && (editingHitColor ? clickHitColor(mx, my) : editingAntiTrap ? clickAntiTrap(mx, my) : editing != null ? clickSettings(mx, my)
                     : editingView ? clickView(mx, my)
                     : editingGlow ? clickGlow(mx, my) : editingEffect ? clickEffect(mx, my) : editingKnife ? clickKnife(mx, my) : clickBrightness(mx, my));
             if (used) return true;
@@ -1248,6 +1282,11 @@ public class MenuScreen extends Screen {
             if (onDot(mx, my, 4)) { // lewy włącza, prawy zmienia cyfry / procenty
                 if (button == 0) NameTags.enabled = !NameTags.enabled;
                 if (button == 1) NameTags.percent = !NameTags.percent;
+                return true;
+            }
+            if (onDot(mx, my, 5)) {
+                if (button == 0) HitColor.enabled = !HitColor.enabled;
+                if (button == 1) editingHitColor = true;
                 return true;
             }
             if (button == 0 && onDot(mx, my, 3)) {
