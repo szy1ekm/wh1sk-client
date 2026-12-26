@@ -110,6 +110,7 @@ public class MenuScreen extends Screen {
         HitEffect.register();
         AntiTrap.register();
         NameTags.register();
+        Tracker.register();
         HitColor.register();
         // zamyka okno tabliczki od razu po otwarciu (tekst zostaje bez zmian)
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(client -> {
@@ -190,6 +191,7 @@ public class MenuScreen extends Screen {
         p.setProperty("nametags.percent", String.valueOf(NameTags.percent));
         p.setProperty("hitcolor.enabled", String.valueOf(HitColor.enabled));
         p.setProperty("hitcolor.style", String.valueOf(HitColor.style));
+        p.setProperty("tracker.enabled", String.valueOf(Tracker.enabled));
         p.setProperty("nameprotect.enabled", String.valueOf(NameProtect.enabled));
         p.setProperty("binds.enabled", String.valueOf(bindsOn));
         for (var bind : BINDS.entrySet()) p.setProperty("bind." + bind.getKey(), String.valueOf(bind.getValue()));
@@ -242,6 +244,7 @@ public class MenuScreen extends Screen {
         HitEffect.style = (int) number(p, "effect.style", 0, 0, HitEffect.STYLES.length - 1);
         Knife.inspectKey = (int) number(p, "knife.key", GLFW.GLFW_KEY_F, GLFW.GLFW_KEY_SPACE, GLFW.GLFW_KEY_LAST);
         NameProtect.enabled = Boolean.parseBoolean(p.getProperty("nameprotect.enabled"));
+        Tracker.enabled = Boolean.parseBoolean(p.getProperty("tracker.enabled"));
         HitColor.enabled = Boolean.parseBoolean(p.getProperty("hitcolor.enabled"));
         HitColor.style = (int) number(p, "hitcolor.style", 4, 0, HitColor.STYLES.length - 1);
         NameTags.enabled = Boolean.parseBoolean(p.getProperty("nametags.enabled"));
@@ -315,6 +318,7 @@ public class MenuScreen extends Screen {
             case "NoSignGui" -> noSignGui = !noSignGui;
             case "NameTags" -> NameTags.enabled = !NameTags.enabled;
             case "HitColor" -> HitColor.enabled = !HitColor.enabled;
+            case "Tracker" -> Tracker.enabled = !Tracker.enabled;
             case "NameProtect" -> NameProtect.enabled = !NameProtect.enabled;
             default -> {
                 for (Module module : ModuleManager.MODULES) {
@@ -332,7 +336,8 @@ public class MenuScreen extends Screen {
             if (onDot(mx, my, 3)) return "NoSignGui";
             if (onDot(mx, my, 4)) return "NameTags";
             if (onDot(mx, my, 5)) return "HitColor";
-            int y = 112;
+            if (onDot(mx, my, 6)) return "Tracker";
+            int y = 134;
             for (Module module : ModuleManager.MODULES) {
                 if (inside(mx, my, 10, y, panelWidth() - 20, 20)) return module.getName();
                 y += 22;
@@ -496,6 +501,7 @@ public class MenuScreen extends Screen {
             if (module.isEnabled()) names.add(module.getName());
         }
         if (NameProtect.enabled) names.add("NameProtect");
+        if (Tracker.enabled) names.add("Tracker");
         if (HitColor.enabled) names.add("HitColor");
         if (NameTags.enabled) names.add("NameTags");
         if (noSignGui) names.add("NoSignGui");
@@ -951,7 +957,8 @@ public class MenuScreen extends Screen {
             circle(context, 4, NameTags.enabled, "NameTags" + (NameTags.enabled ? ": ON" : ": OFF")
                     + (NameTags.percent ? " (%)" : " (cyfry)"));
             circle(context, 5, HitColor.enabled, "HitColor" + (HitColor.enabled ? ": ON" : ": OFF"));
-            y = 112;
+            circle(context, 6, Tracker.enabled, "Tracker" + (Tracker.enabled ? ": ON" : ": OFF"));
+            y = 134;
             for (Module module : ModuleManager.MODULES) {
                 String label = module.getName() + (module.isEnabled() ? ": ON" : ": OFF");
                 box(context, 10, y, w - 20, 20, module.isEnabled() ? theme[1] : theme[2], label);
@@ -1289,11 +1296,15 @@ public class MenuScreen extends Screen {
                 if (button == 1) editingHitColor = true;
                 return true;
             }
+            if (button == 0 && onDot(mx, my, 6)) {
+                Tracker.enabled = !Tracker.enabled;
+                return true;
+            }
             if (button == 0 && onDot(mx, my, 3)) {
                 noSignGui = !noSignGui;
                 return true;
             }
-            int y = 112;
+            int y = 134;
             for (Module module : ModuleManager.MODULES) {
                 if (button == 0 && inside(mx, my, 10, y, w - 20, 20)) {
                     module.toggle();
