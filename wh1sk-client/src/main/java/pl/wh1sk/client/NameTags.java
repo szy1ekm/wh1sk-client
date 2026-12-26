@@ -50,8 +50,7 @@ public class NameTags {
                     || player.isSneaking()
                     || player.isInvisible()
                     || player.isSpectator()
-                    || client.player.squaredDistanceTo(player) > 48 * 48
-                    || !client.player.canSee(player)) {
+                    || client.player.squaredDistanceTo(player) > 48 * 48) {
                 continue;
             }
 
@@ -59,7 +58,6 @@ public class NameTags {
 
             for (EquipmentSlot slot : SLOTS) {
                 ItemStack stack = player.getEquippedStack(slot);
-
                 if (!stack.isEmpty()) {
                     armor.add(stack);
                 }
@@ -93,13 +91,34 @@ public class NameTags {
 
             matrices.multiply(context.camera().getRotation());
 
+            // NICK GRACZA
+            String name = player.getName().getString();
+
+            matrices.push();
+            matrices.translate(0, 0.65f, 0);
+            matrices.scale(0.025f, -0.025f, 0.025f);
+
+            client.textRenderer.draw(
+                    name,
+                    -client.textRenderer.getWidth(name) / 2f,
+                    0,
+                    0xFFFFFFFF,
+                    true,
+                    matrices.peek().getPositionMatrix(),
+                    context.consumers(),
+                    TextRenderer.TextLayerType.NORMAL,
+                    0x90000000,
+                    LightmapTextureManager.MAX_LIGHT_COORDINATE
+            );
+
+            matrices.pop();
+
             float step = 0.42f;
 
-            // ZBROJA + AKTUALNA WYTRZYMAŁOŚĆ
+            // ZBROJA I WYTRZYMAŁOŚĆ
             for (int i = 0; i < armor.size(); i++) {
 
                 ItemStack stack = armor.get(i);
-
                 float x = (i - (armor.size() - 1) / 2f) * step;
 
                 matrices.push();
@@ -123,10 +142,8 @@ public class NameTags {
                     continue;
                 }
 
-                // Obliczanie aktualnej wytrzymałości
                 int max = stack.getMaxDamage();
                 int damage = stack.getDamage();
-
                 int left = Math.max(0, max - damage);
                 int share = max > 0 ? left * 100 / max : 100;
 
@@ -134,15 +151,11 @@ public class NameTags {
                         ? share + "%"
                         : String.valueOf(left);
 
-                int color;
-
-                if (share > 50) {
-                    color = 0xFF55FF55;
-                } else if (share > 20) {
-                    color = 0xFFFFFF55;
-                } else {
-                    color = 0xFFFF5555;
-                }
+                int color = share > 50
+                        ? 0xFF55FF55
+                        : share > 20
+                        ? 0xFFFFFF55
+                        : 0xFFFF5555;
 
                 matrices.push();
                 matrices.translate(x, 0f, 0f);
@@ -170,7 +183,6 @@ public class NameTags {
             for (int i = 0; i < held.size(); i++) {
 
                 ItemStack stack = held.get(i);
-
                 float x = (i - (held.size() - 1) / 2f) * 0.8f;
 
                 matrices.push();
@@ -190,7 +202,6 @@ public class NameTags {
 
                 matrices.pop();
 
-                // ILOŚĆ PRZEDMIOTÓW
                 matrices.push();
                 matrices.translate(x + 0.06f, heldY + 0.06f, 0f);
                 matrices.scale(0.018f, -0.018f, 0.018f);
