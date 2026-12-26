@@ -21,14 +21,27 @@ public class Tracker {
     private static void render(WorldRenderContext context) {
         MinecraftClient client = MinecraftClient.getInstance();
 
-        if (!enabled || context.consumers() == null
-                || client.player == null || client.world == null
-                || client.options.hudHidden) return;
+        if (!enabled
+                || context.consumers() == null
+                || client.player == null
+                || client.world == null
+                || client.options.hudHidden) {
+            return;
+        }
 
         float tickDelta = context.tickCounter().getTickDelta(false);
 
         Vec3d camera = context.camera().getPos();
-        Vec3d eye = client.player.getCameraPosVec(tickDelta);
+
+        // Początek linii przy oczach Twojej postaci
+        Vec3d from = client.player
+                .getCameraPosVec(tickDelta)
+                .subtract(camera);
+
+        MatrixStack.Entry entry = context.matrixStack().peek();
+
+        VertexConsumer out = context.consumers()
+                .getBuffer(RenderLayer.getLines());
 
         for (PlayerEntity player : client.world.getPlayers()) {
 
@@ -40,33 +53,44 @@ public class Tracker {
                 continue;
             }
 
+            // Środek przeciwnika
             Vec3d middle = player.getLerpedPos(tickDelta)
-                    .add(0, player.getHeight() / 2, 0);
+                    .add(0, player.getHeight() / 2.0, 0)
+                    .subtract(camera);
 
-            // Pomija graczy za ścianami
-            if (!client.player.canSee(player)) continue;
+            Vec3d difference = middle.subtract(from);
 
-            Vec3d from = new Vec3d(0, -0.5, 0);
-            Vec3d to = middle.subtract(camera);
-
-            Vec3d dir = to.subtract(from).normalize();
-
-            MatrixStack.Entry entry = context.matrixStack().peek();
-
-            VertexConsumer out = context.consumers()
-                    .getBuffer(RenderLayer.getLines());
-
-            for (Vec3d point : new Vec3d[]{from, to}) {
-                out.vertex(entry.getPositionMatrix(),
-                                (float) point.x,
-                                (float) point.y,
-                                (float) point.z)
-                        .color(255, 255, 255, 220)
-                        .normal(entry,
-                                (float) dir.x,
-                                (float) dir.y,
-                                (float) dir.z);
+            if (difference.lengthSquared() < 0.0001) {
+                continue;
             }
+
+            Vec3d dir = difference.normalize();
+
+            // Początek linii
+            out.vertex(
+                    entry.getPositionMatrix(),
+                    (float) from.x,
+                    (float) from.y,
+                    (float) from.z
+            )
+                    .color(255, 255, 255, 220)
+                    .normal(entry,
+                            (float) dir.x,
+                            (float) dir.y,
+                            (float) dir.z);
+
+            // Koniec linii
+            out.vertex(
+                    entry.getPositionMatrix(),
+                    (float) middle.x,
+                    (float) middle.y,
+                    (float) middle.z
+            )
+                    .color(255, 255, 255, 220)
+                    .normal(entry,
+                            (float) dir.x,
+                            (float) dir.y,
+                            (float) dir.z);
         }
     }
 }
