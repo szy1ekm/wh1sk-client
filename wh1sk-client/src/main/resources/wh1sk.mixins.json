@@ -5,7 +5,8 @@
   "client": [
     "ViewModelMixin",
     "HandGlowMixin",
-    "KnifeMixin"
+    "KnifeMixin",
+    "NameProtectMixin"
   ],
   "injectors": {
     "defaultRequire": 1

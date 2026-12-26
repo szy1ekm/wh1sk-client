@@ -135,6 +135,7 @@ public class MenuScreen extends Screen {
         p.setProperty("glow.style", String.valueOf(Glow.style));
         p.setProperty("knife.enabled", String.valueOf(Knife.enabled));
         p.setProperty("knife.style", String.valueOf(Knife.style));
+        p.setProperty("nameprotect.enabled", String.valueOf(NameProtect.enabled));
         p.setProperty("armor.mode", String.valueOf(armorMode));
         p.setProperty("use.mode", String.valueOf(useMode));
         try (OutputStream out = Files.newOutputStream(configFile())) {
@@ -175,6 +176,7 @@ public class MenuScreen extends Screen {
         Glow.style = (int) number(p, "glow.style", 0, 0, Glow.STYLES.length - 1);
         Knife.enabled = Boolean.parseBoolean(p.getProperty("knife.enabled"));
         Knife.style = (int) number(p, "knife.style", 0, 0, Knife.STYLES.length - 1);
+        NameProtect.enabled = Boolean.parseBoolean(p.getProperty("nameprotect.enabled"));
         armorMode = (int) number(p, "armor.mode", 0, 0, 2);
         useMode = (int) number(p, "use.mode", 1, 0, 2);
     }
@@ -510,13 +512,12 @@ public class MenuScreen extends Screen {
                 box(context, 10, 68 + i * 22, w - 20, 20, i == Glow.style ? theme[1] : theme[2], Glow.STYLES[i]);
             }
         } else if (selected == 0) {
+            circle(context, 0, NameProtect.enabled, "NameProtect" + (NameProtect.enabled ? ": ON" : ": OFF"));
+            y = 68;
             for (Module module : ModuleManager.MODULES) {
                 String label = module.getName() + (module.isEnabled() ? ": ON" : ": OFF");
                 box(context, 10, y, w - 20, 20, module.isEnabled() ? theme[1] : theme[2], label);
                 y += 22;
-            }
-            if (ModuleManager.MODULES.isEmpty()) {
-                box(context, 10, y, w - 20, 20, theme[2], "Brak modułów");
             }
         } else if (selected == GAME) {
             for (int n = 0; n < STATS.length; n++) {
@@ -732,7 +733,11 @@ public class MenuScreen extends Screen {
             return super.mouseClicked(mouseX, mouseY, button);
         }
         if (selected == 0) {
-            int y = 46;
+            if (button == 0 && onDot(mx, my, 0)) {
+                NameProtect.enabled = !NameProtect.enabled;
+                return true;
+            }
+            int y = 68;
             for (Module module : ModuleManager.MODULES) {
                 if (button == 0 && inside(mx, my, 10, y, w - 20, 20)) {
                     module.toggle();
