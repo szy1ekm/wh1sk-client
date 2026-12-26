@@ -7,7 +7,7 @@
     "HandGlowMixin",
     "KnifeMixin",
     "NameProtectMixin",
-    "AntiTrapMixin"
+    "AntiTrapMixin",
     "HitColorMixin"
   ],
   "injectors": {
