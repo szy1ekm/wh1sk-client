@@ -35,7 +35,6 @@ public class Tracker {
 
         Vec3d camera = context.camera().getPos();
 
-        // Pozycja oczu gracza
         Vec3d from = client.player
                 .getCameraPosVec(tickDelta)
                 .subtract(camera);
@@ -43,7 +42,7 @@ public class Tracker {
         MatrixStack.Entry entry = context.matrixStack().peek();
 
         VertexConsumer out = context.consumers()
-                .getBuffer(RenderLayer.getDebugLineStrip(1.0));
+                .getBuffer(RenderLayer.getLines());
 
         for (PlayerEntity player : client.world.getPlayers()) {
 
@@ -55,7 +54,6 @@ public class Tracker {
                 continue;
             }
 
-            // Środek gracza
             Vec3d middle = player.getLerpedPos(tickDelta)
                     .add(0, player.getHeight() / 2.0, 0)
                     .subtract(camera);
@@ -68,7 +66,6 @@ public class Tracker {
 
             Vec3d dir = difference.normalize();
 
-            // Początek linii
             out.vertex(
                     entry.getPositionMatrix(),
                     (float) from.x,
@@ -80,7 +77,6 @@ public class Tracker {
                             (float) dir.y,
                             (float) dir.z);
 
-            // Koniec linii
             out.vertex(
                     entry.getPositionMatrix(),
                     (float) middle.x,
