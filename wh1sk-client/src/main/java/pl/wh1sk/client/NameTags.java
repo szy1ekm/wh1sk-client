@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class NameTags {
+
     public static boolean enabled = false;
     public static boolean percent = true;
 
@@ -32,6 +33,7 @@ public class NameTags {
     }
 
     private static void render(WorldRenderContext context) {
+
         MinecraftClient client = MinecraftClient.getInstance();
 
         if (!enabled || context.consumers() == null
@@ -58,6 +60,7 @@ public class NameTags {
 
             for (EquipmentSlot slot : SLOTS) {
                 ItemStack stack = player.getEquippedStack(slot);
+
                 if (!stack.isEmpty()) {
                     armor.add(stack);
                 }
@@ -115,12 +118,14 @@ public class NameTags {
 
             float step = 0.42f;
 
-            // ZBROJA I WYTRZYMAŁOŚĆ
+            // ZBROJA I RZECZYWISTA WYTRZYMAŁOŚĆ
             for (int i = 0; i < armor.size(); i++) {
 
                 ItemStack stack = armor.get(i);
+
                 float x = (i - (armor.size() - 1) / 2f) * step;
 
+                // IKONA PRZEDMIOTU
                 matrices.push();
                 matrices.translate(x, 0.22f, 0f);
                 matrices.scale(0.36f, 0.36f, 0.01f);
@@ -138,18 +143,23 @@ public class NameTags {
 
                 matrices.pop();
 
+                // WYTRZYMAŁOŚĆ
                 if (!stack.isDamageable()) {
                     continue;
                 }
 
                 int max = stack.getMaxDamage();
                 int damage = stack.getDamage();
+
                 int left = Math.max(0, max - damage);
-                int share = max > 0 ? left * 100 / max : 100;
+
+                int share = Math.round(
+                        (left * 100.0f) / max
+                );
 
                 String text = percent
                         ? share + "%"
-                        : String.valueOf(left);
+                        : left + "/" + max;
 
                 int color = share > 50
                         ? 0xFF55FF55
@@ -183,8 +193,10 @@ public class NameTags {
             for (int i = 0; i < held.size(); i++) {
 
                 ItemStack stack = held.get(i);
+
                 float x = (i - (held.size() - 1) / 2f) * 0.8f;
 
+                // IKONA
                 matrices.push();
                 matrices.translate(x - 0.14f, heldY, 0f);
                 matrices.scale(0.36f, 0.36f, 0.01f);
@@ -202,6 +214,7 @@ public class NameTags {
 
                 matrices.pop();
 
+                // ILOŚĆ
                 matrices.push();
                 matrices.translate(x + 0.06f, heldY + 0.06f, 0f);
                 matrices.scale(0.018f, -0.018f, 0.018f);
