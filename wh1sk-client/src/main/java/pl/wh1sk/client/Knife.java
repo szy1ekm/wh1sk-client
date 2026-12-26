@@ -70,6 +70,7 @@ public class Knife {
 
         matrices.push();
         turnZ(matrices, 360f * rest * side); // ostrze kręci się na zawiasie
+        matrices.scale(0.75f, 0.75f, 1f); // samo ostrze mniejsze
         blade(matrices, out);
         matrices.pop();
 
