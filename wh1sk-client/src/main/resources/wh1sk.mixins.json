@@ -6,7 +6,8 @@
     "ViewModelMixin",
     "HandGlowMixin",
     "KnifeMixin",
-    "NameProtectMixin"
+    "NameProtectMixin",
+    "AntiTrapMixin"
   ],
   "injectors": {
     "defaultRequire": 1
