@@ -58,12 +58,13 @@ public class MenuScreen extends Screen {
     private static final HudItem SWORD_INFO = new HudItem("SwordInfo");
     private static net.minecraft.entity.player.PlayerEntity swordTarget; // na kogo ostatnio patrzyłeś
     private static long swordSeen = 0;
+    private static final HudItem HEARTS = new HudItem("Hearts");
     private static final HudItem FPS_POS = new HudItem("FPS");
     private static final HudItem PING_POS = new HudItem("Ping");
     private static final HudItem TPS_POS = new HudItem("TPS");
     private static final HudItem[] STAT_ITEMS = {FPS_POS, PING_POS, TPS_POS};
-    private static final HudItem[] HUD_ITEMS = {INVENTORY, POTIONS, ARMOR, CPS, HOUR, USE, COORDS, ARRAY_LIST, SWORD_INFO};
-    private static final HudItem[] MOVABLE = {INVENTORY, POTIONS, ARMOR, CPS, HOUR, USE, COORDS, ARRAY_LIST, SWORD_INFO, FPS_POS, PING_POS, TPS_POS};
+    private static final HudItem[] HUD_ITEMS = {INVENTORY, POTIONS, ARMOR, CPS, HOUR, USE, COORDS, ARRAY_LIST, SWORD_INFO, HEARTS};
+    private static final HudItem[] MOVABLE = {INVENTORY, POTIONS, ARMOR, CPS, HOUR, USE, COORDS, ARRAY_LIST, SWORD_INFO, HEARTS, FPS_POS, PING_POS, TPS_POS};
 
     private boolean hudEdit = false; // otwarty edytor HUD
     private HudItem grabbed = null; // element ciągnięty myszą
@@ -301,7 +302,7 @@ public class MenuScreen extends Screen {
             }
         } else if (selected == GAME) {
             String[] names = {STATS[0], STATS[1], STATS[2], POTIONS.name, USE.name, ARMOR.name,
-                    "View Model", CPS.name, HOUR.name, COORDS.name, SWORD_INFO.name};
+                    "View Model", CPS.name, HOUR.name, COORDS.name, SWORD_INFO.name, HEARTS.name};
             for (int n = 0; n < names.length; n++) {
                 if (onDot(mx, my, n)) return names[n];
             }
@@ -368,23 +369,51 @@ public class MenuScreen extends Screen {
             if (statOn[i]) drawStat(context, client, i);
         }
         if (SWORD_INFO.on) drawSwordInfo(context, client, false);
+        if (HEARTS.on) drawHearts(context, client, false);
         if (ARRAY_LIST.on) drawArrayList(context, client, false);
     }
 
-    // enchanty i procent miecza gracza, na którego patrzysz
-    private static void drawSwordInfo(DrawContext context, MinecraftClient client, boolean preview) {
-        if (client.player == null) return;
+    // pamięta gracza pod celownikiem jeszcze przez 3 sekundy
+    private static void updateTarget(MinecraftClient client) {
         long now = System.currentTimeMillis();
         if (client.targetedEntity instanceof net.minecraft.entity.player.PlayerEntity other
                 && !other.isInvisible()) {
             swordTarget = other;
             swordSeen = now;
         }
-        // zostaje jeszcze 3 sekundy po zjechaniu celownikiem
         if (swordTarget != null && (now - swordSeen > 3000 || swordTarget.isRemoved()
                 || swordTarget.isInvisible() || swordTarget.getWorld() != client.world)) {
             swordTarget = null;
         }
+    }
+
+    // ile serc ma gracz, na którego patrzysz (żółte to dodatkowe serca)
+    private static void drawHearts(DrawContext context, MinecraftClient client, boolean preview) {
+        if (client.player == null) return;
+        updateTarget(client);
+        if (swordTarget == null && !preview) return;
+        String text = "Hearts: brak celu";
+        if (swordTarget != null) {
+            text = swordTarget.getName().getString() + "  §c❤ " + heartsText(swordTarget.getHealth());
+            if (swordTarget.getAbsorptionAmount() > 0) {
+                text += " §e+" + heartsText(swordTarget.getAbsorptionAmount());
+            }
+        }
+        // domyślnie na prawo od celownika, nad SwordInfo
+        drawLabel(context, client, HEARTS, text, context.getScaledWindowWidth() / 2f + 20,
+                context.getScaledWindowHeight() / 2f - 8);
+    }
+
+    // 2 punkty życia to jedno serce, zaokrąglone do połówek
+    private static String heartsText(float health) {
+        float hearts = (float) Math.ceil(health) / 2;
+        return hearts == (int) hearts ? String.valueOf((int) hearts) : String.valueOf(hearts);
+    }
+
+    // enchanty i procent miecza gracza, na którego patrzysz
+    private static void drawSwordInfo(DrawContext context, MinecraftClient client, boolean preview) {
+        if (client.player == null) return;
+        updateTarget(client);
 
         ItemStack stack = swordTarget == null ? ItemStack.EMPTY : swordTarget.getMainHandStack();
         boolean sword = stack.isIn(net.minecraft.registry.tag.ItemTags.SWORDS);
@@ -500,6 +529,7 @@ public class MenuScreen extends Screen {
             if (statOn[i]) drawStat(context, client, i);
         }
         if (SWORD_INFO.on) drawSwordInfo(context, client, true);
+        if (HEARTS.on) drawHearts(context, client, true);
         if (ARRAY_LIST.on) drawArrayList(context, client, true);
         for (HudItem e : MOVABLE) {
             if (!shown(e)) continue;
@@ -881,6 +911,7 @@ public class MenuScreen extends Screen {
             toggleCircle(context, HOUR, 8);
             toggleCircle(context, COORDS, 9);
             toggleCircle(context, SWORD_INFO, 10);
+            toggleCircle(context, HEARTS, 11);
         } else if (selected == HUD) {
             toggleCircle(context, INVENTORY, 0);
             circle(context, 1, false, "Edytor HUD");
@@ -916,6 +947,7 @@ public class MenuScreen extends Screen {
             if (editing == COORDS) drawCoords(context, client);
             if (editing == ARRAY_LIST) drawArrayList(context, client, true);
             if (editing == SWORD_INFO) drawSwordInfo(context, client, true);
+            if (editing == HEARTS) drawHearts(context, client, true);
         }
     }
 
@@ -1181,6 +1213,7 @@ public class MenuScreen extends Screen {
             if (clickItem(HOUR, mx, my, 8, button)) return true;
             if (clickItem(COORDS, mx, my, 9, button)) return true;
             if (clickItem(SWORD_INFO, mx, my, 10, button)) return true;
+            if (clickItem(HEARTS, mx, my, 11, button)) return true;
         }
         if (selected == HUD && clickItem(INVENTORY, mx, my, 0, button)) return true;
         if (selected == HUD && clickItem(ARRAY_LIST, mx, my, 2, button)) return true;
