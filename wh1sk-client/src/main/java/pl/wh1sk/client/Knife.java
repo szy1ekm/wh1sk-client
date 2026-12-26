@@ -20,6 +20,13 @@ public class Knife {
 
     public static int inspectKey = 70; // GLFW: klawisz F
 
+    // zwykłe trzymanie (dla prawej ręki) - zmień te liczby, jeśli nóż leży źle
+    private static final float HOLD_X = 0.02f;     // + w prawo
+    private static final float HOLD_Y = 0.15f;     // + w górę
+    private static final float HOLD_TILT = -55f;   // pochylenie ostrza do przodu
+    private static final float HOLD_LEAN = 22f;    // przechył do środka ekranu
+    private static final float HOLD_TURN = -30f;   // ile widać bok ostrza
+
     // ostrze: wysokość, lewa (ostra) i prawa krawędź
     private static final float[][] BLADE = {
             {0.000f, -0.022f, 0.022f}, {0.060f, -0.025f, 0.027f}, {0.120f, -0.033f, 0.036f},
@@ -34,7 +41,9 @@ public class Knife {
     private static long inspectStart = 0;
 
     public static void inspect() {
-        if (enabled) inspectStart = System.currentTimeMillis();
+        long now = System.currentTimeMillis();
+        // ponowne naciśnięcie w trakcie nie zaczyna od nowa (bez przeskoku)
+        if (enabled && now - inspectStart >= INSPECT_MS) inspectStart = now;
     }
 
     public static boolean applies(ItemStack stack) {
@@ -63,16 +72,21 @@ public class Knife {
         // oglądanie: płynne wejście i wyjście
         float i = (now - inspectStart) / (float) INSPECT_MS;
         float look = i < 1 ? smooth(Math.min(i, 1 - i) / 0.22f) : 0;
+        // 0 = zwykłe trzymanie, 1 = rozłożony wygląd
+        float open = i < 1 ? smooth(Math.min(i, 1 - i) / 0.18f) : 0;
         float flip = i > 0.55f && i < 0.82f ? smooth((i - 0.55f) / 0.27f) : 0;
 
         VertexConsumer out = buffers.getBuffer(RenderLayer.getDebugQuads());
 
         matrices.push();
-        // podsunięcie bliżej środka ekranu przy oglądaniu
-        matrices.translate(-0.30f * look * side, 0.14f + 0.10f * look, 0.05f * look);
+        // przejście: zwykłe trzymanie -> wygląd przy oglądaniu
+        matrices.translate(mix(HOLD_X * side, -0.30f * look * side, open),
+                mix(HOLD_Y, 0.14f + 0.10f * look, open), 0.05f * look);
         matrices.scale(1.65f, 1.65f, 1.65f); // wielkość noża
-        turnY(matrices, -18f * side + (float) Math.sin(i * Math.PI * 2.4) * 65f * look * side);
-        turnZ(matrices, -32f * side + 55f * look * side);
+        turnY(matrices, mix(HOLD_TURN * side,
+                -18f * side + (float) Math.sin(i * Math.PI * 2.4) * 65f * look * side, open));
+        turnZ(matrices, mix(HOLD_LEAN * side, -32f * side + 55f * look * side, open));
+        matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(mix(HOLD_TILT, 0f, open)));
         // obrót przy wyciąganiu, wokół środka noża
         matrices.translate(0f, -0.08f, 0f);
         turnZ(matrices, -720f * rest * side);
@@ -80,15 +94,16 @@ public class Knife {
 
         // lewa rękojeść, rozłożona szerzej (robi salto przy oglądaniu)
         matrices.push();
-        matrices.translate(-0.018f * side, 0f, 0.004f);
-        turnZ(matrices, (-40f - 360f * flip) * side + (float) Math.sin(t * Math.PI * 3) * 140f * (1 - t) * side);
+        // przy trzymaniu rękojeści są złożone razem
+        matrices.translate(-0.018f * side * open, 0f, mix(0.017f, 0.004f, open));
+        turnZ(matrices, (-40f * open - 360f * flip) * side + (float) Math.sin(t * Math.PI * 3) * 140f * (1 - t) * side);
         handle(matrices, out, -0.040f * side);
         matrices.pop();
 
         // prawa rękojeść
         matrices.push();
-        matrices.translate(0.018f * side, 0f, -0.004f);
-        turnZ(matrices, 12f * side);
+        matrices.translate(0.018f * side * open, 0f, mix(-0.017f, -0.004f, open));
+        turnZ(matrices, 12f * side * open);
         handle(matrices, out, -0.045f * side);
         matrices.pop();
 
@@ -99,6 +114,10 @@ public class Knife {
         matrices.pop();
 
         matrices.pop();
+    }
+
+    private static float mix(float from, float to, float t) {
+        return from + (to - from) * t;
     }
 
     private static float smooth(float x) {
