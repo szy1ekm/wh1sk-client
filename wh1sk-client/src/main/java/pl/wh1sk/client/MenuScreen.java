@@ -454,7 +454,7 @@ public class MenuScreen extends Screen {
         Gui.view(selected + " " + (editing == null ? "" : editing.name) + editingView + editingBrightness + editingGlow);
         if (!inSettings()) { // w ustawieniach jest tylko przycisk "Wróć"
             for (int i = 0; i < CATEGORIES.length; i++) {
-                box(context, catX(i), 26, CAT, CAT, i == selected ? theme[1] : theme[2], CATEGORIES[i]);
+                box(context, catX(i), 26, CAT_W, CAT_H, i == selected ? theme[1] : theme[2], CATEGORIES[i]);
             }
         }
 
@@ -545,38 +545,40 @@ public class MenuScreen extends Screen {
     }
 
     // koła: kategorie u góry, moduły w siatce po 5
-    private static final int CAT = 36;
-    private static final int DOT = 48;
+    private static final int CAT_W = 64; // szerokość i wysokość owali
+    private static final int CAT_H = 34;
+    private static final int DOT_W = 60;
+    private static final int DOT_H = 44;
 
     private int catX(int i) {
-        int total = CATEGORIES.length * CAT + (CATEGORIES.length - 1) * 14;
-        return (panelWidth() - total) / 2 + i * (CAT + 14);
+        int total = CATEGORIES.length * CAT_W + (CATEGORIES.length - 1) * 10;
+        return (panelWidth() - total) / 2 + i * (CAT_W + 10);
     }
 
     private int dotX(int n) {
-        return (panelWidth() - (5 * DOT + 4 * 10)) / 2 + (n % 5) * (DOT + 10);
+        return (panelWidth() - (5 * DOT_W + 4 * 4)) / 2 + (n % 5) * (DOT_W + 4);
     }
 
     private int dotY(int n) {
-        return 68 + (n / 5) * (DOT + 6);
+        return 68 + (n / 5) * (DOT_H + 8);
     }
 
     private boolean inSettings() {
         return editing != null || editingView || editingBrightness || editingGlow;
     }
 
-    private static boolean insideCircle(double mx, double my, int x, int y, int size) {
-        double dx = mx - x - size / 2.0;
-        double dy = my - y - size / 2.0;
-        return dx * dx + dy * dy <= size * size / 4.0;
+    private static boolean insideOval(double mx, double my, int x, int y, int w, int h) {
+        double dx = (mx - x - w / 2.0) / (w / 2.0);
+        double dy = (my - y - h / 2.0) / (h / 2.0);
+        return dx * dx + dy * dy <= 1;
     }
 
     private boolean onDot(double mx, double my, int n) {
-        return insideCircle(mx, my, dotX(n), dotY(n), DOT);
+        return insideOval(mx, my, dotX(n), dotY(n), DOT_W, DOT_H);
     }
 
     private void circle(DrawContext context, int n, boolean active, String label) {
-        box(context, dotX(n), dotY(n), DOT, DOT, active ? THEMES[color][1] : THEMES[color][2], label);
+        box(context, dotX(n), dotY(n), DOT_W, DOT_H, active ? THEMES[color][1] : THEMES[color][2], label);
     }
 
     private void toggleCircle(DrawContext context, HudItem e, int n) {
@@ -687,7 +689,7 @@ public class MenuScreen extends Screen {
             return true;
         }
         for (int i = 0; i < CATEGORIES.length; i++) {
-            if (!inSettings() && button == 0 && insideCircle(mx, my, catX(i), 26, CAT)) {
+            if (!inSettings() && button == 0 && insideOval(mx, my, catX(i), 26, CAT_W, CAT_H)) {
                 selected = i;
                 colorsOpen = false;
                 editing = null;
