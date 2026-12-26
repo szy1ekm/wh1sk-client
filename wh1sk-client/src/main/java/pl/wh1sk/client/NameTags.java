@@ -16,13 +16,16 @@ import net.minecraft.util.math.Vec3d;
 import java.util.ArrayList;
 import java.util.List;
 
-// zbroja i jej wytrzymałość nad nickiem gracza, którego widzisz
 public class NameTags {
     public static boolean enabled = false;
-    public static boolean percent = true; // false = same cyfry
+    public static boolean percent = true;
 
-    private static final EquipmentSlot[] SLOTS =
-            {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
+    private static final EquipmentSlot[] SLOTS = {
+            EquipmentSlot.HEAD,
+            EquipmentSlot.CHEST,
+            EquipmentSlot.LEGS,
+            EquipmentSlot.FEET
+    };
 
     public static void register() {
         WorldRenderEvents.AFTER_ENTITIES.register(NameTags::render);
@@ -30,86 +33,184 @@ public class NameTags {
 
     private static void render(WorldRenderContext context) {
         MinecraftClient client = MinecraftClient.getInstance();
-        if (!enabled || context.consumers() == null || client.player == null || client.world == null
-                || client.options.hudHidden) return;
+
+        if (!enabled || context.consumers() == null
+                || client.player == null
+                || client.world == null
+                || client.options.hudHidden) {
+            return;
+        }
+
         float tickDelta = context.tickCounter().getTickDelta(false);
         Vec3d camera = context.camera().getPos();
 
         for (PlayerEntity player : client.world.getPlayers()) {
-            // tylko stojący i widoczni: bez kucających, niewidzialnych i tych za ścianą
-            if (player == client.player || player.isSneaking() || player.isInvisible() || player.isSpectator()
-                    || client.player.squaredDistanceTo(player) > 48 * 48 || !client.player.canSee(player)) {
+
+            if (player == client.player
+                    || player.isSneaking()
+                    || player.isInvisible()
+                    || player.isSpectator()
+                    || client.player.squaredDistanceTo(player) > 48 * 48
+                    || !client.player.canSee(player)) {
                 continue;
             }
+
             List<ItemStack> armor = new ArrayList<>();
+
             for (EquipmentSlot slot : SLOTS) {
                 ItemStack stack = player.getEquippedStack(slot);
-                if (!stack.isEmpty()) armor.add(stack);
+
+                if (!stack.isEmpty()) {
+                    armor.add(stack);
+                }
             }
-            // to, co trzyma w rękach i co się stackuje (perły, złote jabłka itd.)
+
             List<ItemStack> held = new ArrayList<>();
-            for (ItemStack stack : new ItemStack[]{player.getMainHandStack(), player.getOffHandStack()}) {
-                if (!stack.isEmpty() && stack.getMaxCount() > 1) held.add(stack);
+
+            for (ItemStack stack : new ItemStack[]{
+                    player.getMainHandStack(),
+                    player.getOffHandStack()
+            }) {
+                if (!stack.isEmpty() && stack.getMaxCount() > 1) {
+                    held.add(stack);
+                }
             }
-            if (armor.isEmpty() && held.isEmpty()) continue;
+
+            if (armor.isEmpty() && held.isEmpty()) {
+                continue;
+            }
 
             Vec3d pos = player.getLerpedPos(tickDelta);
+
             MatrixStack matrices = context.matrixStack();
             matrices.push();
-            matrices.translate(pos.x - camera.x, pos.y - camera.y + player.getHeight() + 0.85, pos.z - camera.z);
-            matrices.multiply(context.camera().getRotation()); // zawsze przodem do ciebie
+
+            matrices.translate(
+                    pos.x - camera.x,
+                    pos.y - camera.y + player.getHeight() + 0.85,
+                    pos.z - camera.z
+            );
+
+            matrices.multiply(context.camera().getRotation());
 
             float step = 0.42f;
+
+            // ZBROJA + AKTUALNA WYTRZYMAŁOŚĆ
             for (int i = 0; i < armor.size(); i++) {
+
                 ItemStack stack = armor.get(i);
+
                 float x = (i - (armor.size() - 1) / 2f) * step;
 
                 matrices.push();
                 matrices.translate(x, 0.22f, 0f);
-                matrices.scale(0.36f, 0.36f, 0.01f); // płaska ikonka
-                client.getItemRenderer().renderItem(stack, ModelTransformationMode.GUI,
-                        LightmapTextureManager.MAX_LIGHT_COORDINATE, OverlayTexture.DEFAULT_UV,
-                        matrices, context.consumers(), client.world, 0);
+                matrices.scale(0.36f, 0.36f, 0.01f);
+
+                client.getItemRenderer().renderItem(
+                        stack,
+                        ModelTransformationMode.GUI,
+                        LightmapTextureManager.MAX_LIGHT_COORDINATE,
+                        OverlayTexture.DEFAULT_UV,
+                        matrices,
+                        context.consumers(),
+                        client.world,
+                        0
+                );
+
                 matrices.pop();
 
-                if (!stack.isDamageable()) continue;
-                int left = stack.getMaxDamage() - stack.getDamage();
-                int share = left * 100 / stack.getMaxDamage();
-                String text = percent ? share + "%" : String.valueOf(left);
-                int color = share > 50 ? 0xFF55FF55 : share > 20 ? 0xFFFFFF55 : 0xFFFF5555;
+                if (!stack.isDamageable()) {
+                    continue;
+                }
+
+                // Obliczanie aktualnej wytrzymałości
+                int max = stack.getMaxDamage();
+                int damage = stack.getDamage();
+
+                int left = Math.max(0, max - damage);
+                int share = max > 0 ? left * 100 / max : 100;
+
+                String text = percent
+                        ? share + "%"
+                        : String.valueOf(left);
+
+                int color;
+
+                if (share > 50) {
+                    color = 0xFF55FF55;
+                } else if (share > 20) {
+                    color = 0xFFFFFF55;
+                } else {
+                    color = 0xFFFF5555;
+                }
 
                 matrices.push();
                 matrices.translate(x, 0f, 0f);
                 matrices.scale(0.014f, -0.014f, 0.014f);
-                client.textRenderer.draw(text, -client.textRenderer.getWidth(text) / 2f, 0, color, false,
-                        matrices.peek().getPositionMatrix(), context.consumers(),
-                        TextRenderer.TextLayerType.NORMAL, 0x60000000,
-                        LightmapTextureManager.MAX_LIGHT_COORDINATE);
+
+                client.textRenderer.draw(
+                        text,
+                        -client.textRenderer.getWidth(text) / 2f,
+                        0,
+                        color,
+                        false,
+                        matrices.peek().getPositionMatrix(),
+                        context.consumers(),
+                        TextRenderer.TextLayerType.NORMAL,
+                        0x60000000,
+                        LightmapTextureManager.MAX_LIGHT_COORDINATE
+                );
+
                 matrices.pop();
             }
-            // ilości: rząd nad zbroją
+
+            // PRZEDMIOTY W RĘKACH
             float heldY = armor.isEmpty() ? 0.22f : 0.66f;
+
             for (int i = 0; i < held.size(); i++) {
+
                 ItemStack stack = held.get(i);
+
                 float x = (i - (held.size() - 1) / 2f) * 0.8f;
 
                 matrices.push();
                 matrices.translate(x - 0.14f, heldY, 0f);
                 matrices.scale(0.36f, 0.36f, 0.01f);
-                client.getItemRenderer().renderItem(stack, ModelTransformationMode.GUI,
-                        LightmapTextureManager.MAX_LIGHT_COORDINATE, OverlayTexture.DEFAULT_UV,
-                        matrices, context.consumers(), client.world, 0);
+
+                client.getItemRenderer().renderItem(
+                        stack,
+                        ModelTransformationMode.GUI,
+                        LightmapTextureManager.MAX_LIGHT_COORDINATE,
+                        OverlayTexture.DEFAULT_UV,
+                        matrices,
+                        context.consumers(),
+                        client.world,
+                        0
+                );
+
                 matrices.pop();
 
+                // ILOŚĆ PRZEDMIOTÓW
                 matrices.push();
                 matrices.translate(x + 0.06f, heldY + 0.06f, 0f);
                 matrices.scale(0.018f, -0.018f, 0.018f);
-                client.textRenderer.draw("x" + stack.getCount(), 0, 0, 0xFFFFFFFF, false,
-                        matrices.peek().getPositionMatrix(), context.consumers(),
-                        TextRenderer.TextLayerType.NORMAL, 0x60000000,
-                        LightmapTextureManager.MAX_LIGHT_COORDINATE);
+
+                client.textRenderer.draw(
+                        "x" + stack.getCount(),
+                        0,
+                        0,
+                        0xFFFFFFFF,
+                        false,
+                        matrices.peek().getPositionMatrix(),
+                        context.consumers(),
+                        TextRenderer.TextLayerType.NORMAL,
+                        0x60000000,
+                        LightmapTextureManager.MAX_LIGHT_COORDINATE
+                );
+
                 matrices.pop();
             }
+
             matrices.pop();
         }
     }
