@@ -37,6 +37,7 @@ public class MenuScreen extends Screen {
         float scale = 1.0f;
         float x = 0; // przesunięcie od domyślnego miejsca
         float y = 0;
+        float left, top, width, height; // gdzie był ostatnio narysowany
 
         HudItem(String name) {
             this.name = name;
@@ -52,7 +53,15 @@ public class MenuScreen extends Screen {
     private static final HudItem CPS = new HudItem("CPS");
     private static final HudItem HOUR = new HudItem("Hour");
     private static final HudItem USE = new HudItem("Use");
+    private static final HudItem FPS_POS = new HudItem("FPS");
+    private static final HudItem PING_POS = new HudItem("Ping");
+    private static final HudItem TPS_POS = new HudItem("TPS");
+    private static final HudItem[] STAT_ITEMS = {FPS_POS, PING_POS, TPS_POS};
     private static final HudItem[] HUD_ITEMS = {INVENTORY, POTIONS, ARMOR, CPS, HOUR, USE};
+    private static final HudItem[] MOVABLE = {INVENTORY, POTIONS, ARMOR, CPS, HOUR, USE, FPS_POS, PING_POS, TPS_POS};
+
+    private boolean hudEdit = false; // otwarty edytor HUD
+    private HudItem grabbed = null; // element ciągnięty myszą
 
     // format wytrzymałości: 0 = cyfry i %, 1 = tylko %, 2 = tylko cyfry
     private static final String[] MODES = {"cyfry i %", "tylko %", "tylko cyfry"};
@@ -126,6 +135,11 @@ public class MenuScreen extends Screen {
         p.setProperty("offsetX", String.valueOf(offsetX));
         p.setProperty("offsetY", String.valueOf(offsetY));
         for (int i = 0; i < STATS.length; i++) p.setProperty("stat." + STATS[i], String.valueOf(statOn[i]));
+        for (HudItem e : STAT_ITEMS) {
+            p.setProperty(e.name + ".scale", String.valueOf(e.scale));
+            p.setProperty(e.name + ".x", String.valueOf(e.x));
+            p.setProperty(e.name + ".y", String.valueOf(e.y));
+        }
         for (HudItem e : HUD_ITEMS) {
             p.setProperty(e.name + ".on", String.valueOf(e.on));
             p.setProperty(e.name + ".scale", String.valueOf(e.scale));
@@ -169,6 +183,11 @@ public class MenuScreen extends Screen {
         offsetX = number(p, "offsetX", 0, -10000, 10000);
         offsetY = number(p, "offsetY", 0, -10000, 10000);
         for (int i = 0; i < STATS.length; i++) statOn[i] = Boolean.parseBoolean(p.getProperty("stat." + STATS[i]));
+        for (HudItem e : STAT_ITEMS) {
+            e.scale = number(p, e.name + ".scale", 1, 0.5f, 2);
+            e.x = number(p, e.name + ".x", 0, -10000, 10000);
+            e.y = number(p, e.name + ".y", 0, -10000, 10000);
+        }
         for (HudItem e : HUD_ITEMS) {
             e.on = Boolean.parseBoolean(p.getProperty(e.name + ".on"));
             e.scale = number(p, e.name + ".scale", 1, 0.5f, 2);
@@ -320,22 +339,77 @@ public class MenuScreen extends Screen {
         }
         if (HOUR.on) drawHour(context, client);
         if (USE.on) drawUse(context, client, false);
-        int y = 5;
         for (int i = 0; i < STATS.length; i++) {
-            if (!statOn[i]) continue;
-            String value;
-            if (i == 0) {
-                value = String.valueOf(client.getCurrentFps());
-            } else if (i == 1) {
-                PlayerListEntry entry = client.getNetworkHandler() == null ? null
-                        : client.getNetworkHandler().getPlayerListEntry(client.player.getUuid());
-                value = entry == null ? "..." : entry.getLatency() + " ms";
-            } else {
-                value = tps < 0 ? "..." : String.format("~%.1f", tps);
-            }
-            context.drawTextWithShadow(client.textRenderer, STATS[i] + ": " + value, 5, y, 0xFFFFFFFF);
-            y += 11;
+            if (statOn[i]) drawStat(context, client, i);
         }
+    }
+
+    private static void drawStat(DrawContext context, MinecraftClient client, int i) {
+        String value;
+        if (i == 0) {
+            value = String.valueOf(client.getCurrentFps());
+        } else if (i == 1) {
+            PlayerListEntry entry = client.getNetworkHandler() == null ? null
+                    : client.getNetworkHandler().getPlayerListEntry(client.player.getUuid());
+            value = entry == null ? "..." : entry.getLatency() + " ms";
+        } else {
+            value = tps < 0 ? "..." : String.format("~%.1f", tps);
+        }
+        drawLabel(context, client, STAT_ITEMS[i], STATS[i] + ": " + value, 5, 5 + i * 11);
+    }
+
+    private static boolean shown(HudItem e) {
+        for (int i = 0; i < STAT_ITEMS.length; i++) {
+            if (STAT_ITEMS[i] == e) return statOn[i];
+        }
+        return e.on;
+    }
+
+    // podgląd wszystkich włączonych elementów z ramkami
+    private void drawHudEditor(DrawContext context, int mouseX, int mouseY) {
+        if (client == null || client.player == null) return;
+        if (INVENTORY.on) drawInventory(context, client);
+        if (POTIONS.on) drawPotions(context, client, true);
+        if (ARMOR.on) drawArmor(context, client, true);
+        if (CPS.on) drawCps(context, client);
+        if (HOUR.on) drawHour(context, client);
+        if (USE.on) drawUse(context, client, true);
+        for (int i = 0; i < STATS.length; i++) {
+            if (statOn[i]) drawStat(context, client, i);
+        }
+        for (HudItem e : MOVABLE) {
+            if (!shown(e)) continue;
+            boolean hover = e == grabbed || over(e, mouseX, mouseY);
+            context.drawBorder((int) e.left - 2, (int) e.top - 2, (int) e.width + 4, (int) e.height + 4,
+                    hover ? 0xFF1E90FF : 0x80FFFFFF);
+        }
+        String help = "Przeciągnij myszką | kółko: rozmiar | prawy: reset | Esc: wróć";
+        context.drawTextWithShadow(textRenderer, help, (width - textRenderer.getWidth(help)) / 2,
+                height / 2 - 20, 0xFFFFFFFF);
+        String hint = "Widać tylko włączone moduły";
+        context.drawTextWithShadow(textRenderer, hint, (width - textRenderer.getWidth(hint)) / 2,
+                height / 2 - 8, 0xFFAAAAAA);
+    }
+
+    private static boolean over(HudItem e, double mx, double my) {
+        return mx >= e.left - 2 && mx <= e.left + e.width + 2 && my >= e.top - 2 && my <= e.top + e.height + 2;
+    }
+
+    private static HudItem itemAt(double mx, double my) {
+        for (int i = MOVABLE.length - 1; i >= 0; i--) {
+            if (shown(MOVABLE[i]) && over(MOVABLE[i], mx, my)) return MOVABLE[i];
+        }
+        return null;
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {
+        HudItem e = hudEdit ? itemAt(mouseX, mouseY) : null;
+        if (e != null) {
+            e.scale = Math.max(0.5f, Math.min(2.0f, e.scale + (float) Math.signum(vertical) * 0.1f));
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, horizontal, vertical);
     }
 
     // ustawia pozycję i skalę elementu; po rysowaniu trzeba zrobić pop()
@@ -346,6 +420,10 @@ public class MenuScreen extends Screen {
         float y = Math.max(0, Math.min(baseY + e.y, maxY));
         e.x = x - baseX; // żeby pozycja nie uciekała poza ekran
         e.y = y - baseY;
+        e.left = x;
+        e.top = y;
+        e.width = w * e.scale;
+        e.height = h * e.scale;
 
         context.getMatrices().push();
         context.getMatrices().translate(x, y, 0);
@@ -563,6 +641,10 @@ public class MenuScreen extends Screen {
 
     @Override
     public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
+        if (hudEdit) { // bez rozmycia i bez okna menu
+            drawHudEditor(context, mouseX, mouseY);
+            return;
+        }
         super.renderBackground(context, mouseX, mouseY, delta);
         int[] theme = THEMES[color];
         int w = panelWidth();
@@ -659,6 +741,7 @@ public class MenuScreen extends Screen {
             toggleCircle(context, HOUR, 8);
         } else if (selected == HUD) {
             toggleCircle(context, INVENTORY, 0);
+            circle(context, 1, false, "Edytor HUD");
         } else if (selected == VISUALS) {
             circle(context, 0, false, "Kolor: " + COLOR_NAMES[color]);
             circle(context, 1, false, "Jasność: " + brightness + "%");
@@ -838,6 +921,16 @@ public class MenuScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (hudEdit) {
+            HudItem e = itemAt(mouseX, mouseY);
+            if (e != null && button == 0) grabbed = e;
+            if (e != null && button == 1) {
+                e.x = 0;
+                e.y = 0;
+                e.scale = 1.0f;
+            }
+            return true;
+        }
         double mx = (mouseX - left()) / scale();
         double my = (mouseY - top()) / scale();
         int w = panelWidth();
@@ -918,6 +1011,10 @@ public class MenuScreen extends Screen {
             if (clickItem(HOUR, mx, my, 8, button)) return true;
         }
         if (selected == HUD && clickItem(INVENTORY, mx, my, 0, button)) return true;
+        if (selected == HUD && button == 0 && onDot(mx, my, 1)) {
+            hudEdit = true;
+            return true;
+        }
         if (selected == VISUALS) {
             // Knife: lewy włącza, prawy otwiera wybór koloru
             if (onDot(mx, my, 3)) {
@@ -954,6 +1051,13 @@ public class MenuScreen extends Screen {
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY) {
+        if (hudEdit) {
+            if (grabbed != null) {
+                grabbed.x += (float) deltaX;
+                grabbed.y += (float) deltaY;
+            }
+            return true;
+        }
         if (dragging) {
             float x = left() + (float) deltaX;
             float y = top() + (float) deltaY;
@@ -967,11 +1071,17 @@ public class MenuScreen extends Screen {
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
         dragging = false;
+        grabbed = null;
         return super.mouseReleased(mouseX, mouseY, button);
     }
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (hudEdit && keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            hudEdit = false;
+            grabbed = null;
+            return true;
+        }
         if (waiting != null) {
             if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
                 waiting = null;
