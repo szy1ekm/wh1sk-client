@@ -55,12 +55,15 @@ public class MenuScreen extends Screen {
     private static final HudItem USE = new HudItem("Use");
     private static final HudItem COORDS = new HudItem("Koordynaty");
     private static final HudItem ARRAY_LIST = new HudItem("ArrayList");
+    private static final HudItem SWORD_INFO = new HudItem("SwordInfo");
+    private static net.minecraft.entity.player.PlayerEntity swordTarget; // na kogo ostatnio patrzyłeś
+    private static long swordSeen = 0;
     private static final HudItem FPS_POS = new HudItem("FPS");
     private static final HudItem PING_POS = new HudItem("Ping");
     private static final HudItem TPS_POS = new HudItem("TPS");
     private static final HudItem[] STAT_ITEMS = {FPS_POS, PING_POS, TPS_POS};
-    private static final HudItem[] HUD_ITEMS = {INVENTORY, POTIONS, ARMOR, CPS, HOUR, USE, COORDS, ARRAY_LIST};
-    private static final HudItem[] MOVABLE = {INVENTORY, POTIONS, ARMOR, CPS, HOUR, USE, COORDS, ARRAY_LIST, FPS_POS, PING_POS, TPS_POS};
+    private static final HudItem[] HUD_ITEMS = {INVENTORY, POTIONS, ARMOR, CPS, HOUR, USE, COORDS, ARRAY_LIST, SWORD_INFO};
+    private static final HudItem[] MOVABLE = {INVENTORY, POTIONS, ARMOR, CPS, HOUR, USE, COORDS, ARRAY_LIST, SWORD_INFO, FPS_POS, PING_POS, TPS_POS};
 
     private boolean hudEdit = false; // otwarty edytor HUD
     private HudItem grabbed = null; // element ciągnięty myszą
@@ -298,7 +301,7 @@ public class MenuScreen extends Screen {
             }
         } else if (selected == GAME) {
             String[] names = {STATS[0], STATS[1], STATS[2], POTIONS.name, USE.name, ARMOR.name,
-                    "View Model", CPS.name, HOUR.name, COORDS.name};
+                    "View Model", CPS.name, HOUR.name, COORDS.name, SWORD_INFO.name};
             for (int n = 0; n < names.length; n++) {
                 if (onDot(mx, my, n)) return names[n];
             }
@@ -364,7 +367,60 @@ public class MenuScreen extends Screen {
         for (int i = 0; i < STATS.length; i++) {
             if (statOn[i]) drawStat(context, client, i);
         }
+        if (SWORD_INFO.on) drawSwordInfo(context, client, false);
         if (ARRAY_LIST.on) drawArrayList(context, client, false);
+    }
+
+    // enchanty i procent miecza gracza, na którego patrzysz
+    private static void drawSwordInfo(DrawContext context, MinecraftClient client, boolean preview) {
+        if (client.player == null) return;
+        long now = System.currentTimeMillis();
+        if (client.targetedEntity instanceof net.minecraft.entity.player.PlayerEntity other
+                && !other.isInvisible()) {
+            swordTarget = other;
+            swordSeen = now;
+        }
+        // zostaje jeszcze 3 sekundy po zjechaniu celownikiem
+        if (swordTarget != null && (now - swordSeen > 3000 || swordTarget.isRemoved()
+                || swordTarget.isInvisible() || swordTarget.getWorld() != client.world)) {
+            swordTarget = null;
+        }
+
+        ItemStack stack = swordTarget == null ? ItemStack.EMPTY : swordTarget.getMainHandStack();
+        boolean sword = stack.isIn(net.minecraft.registry.tag.ItemTags.SWORDS);
+        if (!sword && !preview) return;
+
+        java.util.List<Text> lines = new java.util.ArrayList<>();
+        if (sword) {
+            lines.add(Text.literal(swordTarget.getName().getString()));
+            lines.add(stack.getName());
+            if (stack.isDamageable()) {
+                lines.add(Text.literal("Wytrzymałość: " + durabilityText(stack, 1)));
+            }
+            for (var entry : stack.getEnchantments().getEnchantmentEntries()) {
+                lines.add(net.minecraft.enchantment.Enchantment.getName(entry.getKey(), entry.getIntValue()));
+            }
+            // procenty wpisane przez serwer w opisie miecza
+            var lore = stack.get(net.minecraft.component.DataComponentTypes.LORE);
+            if (lore != null) {
+                for (Text line : lore.lines()) {
+                    if (line.getString().contains("%")) lines.add(line);
+                }
+            }
+        } else {
+            lines.add(Text.literal("SwordInfo: brak celu"));
+        }
+
+        int w = 0;
+        for (Text line : lines) w = Math.max(w, client.textRenderer.getWidth(line));
+        // domyślnie na prawo od celownika
+        place(context, SWORD_INFO, context.getScaledWindowWidth() / 2f + 20,
+                context.getScaledWindowHeight() / 2f + 10, w + 8, lines.size() * 11 + 4);
+        context.fill(0, 0, w + 8, lines.size() * 11 + 4, 0x90000000);
+        for (int i = 0; i < lines.size(); i++) {
+            context.drawTextWithShadow(client.textRenderer, lines.get(i), 4, i * 11 + 3, 0xFFFFFFFF);
+        }
+        context.getMatrices().pop();
     }
 
     // nazwy wszystkich włączonych modułów, od najdłuższej
@@ -443,6 +499,7 @@ public class MenuScreen extends Screen {
         for (int i = 0; i < STATS.length; i++) {
             if (statOn[i]) drawStat(context, client, i);
         }
+        if (SWORD_INFO.on) drawSwordInfo(context, client, true);
         if (ARRAY_LIST.on) drawArrayList(context, client, true);
         for (HudItem e : MOVABLE) {
             if (!shown(e)) continue;
@@ -823,6 +880,7 @@ public class MenuScreen extends Screen {
             toggleCircle(context, CPS, 7);
             toggleCircle(context, HOUR, 8);
             toggleCircle(context, COORDS, 9);
+            toggleCircle(context, SWORD_INFO, 10);
         } else if (selected == HUD) {
             toggleCircle(context, INVENTORY, 0);
             circle(context, 1, false, "Edytor HUD");
@@ -857,6 +915,7 @@ public class MenuScreen extends Screen {
             if (editing == USE) drawUse(context, client, true);
             if (editing == COORDS) drawCoords(context, client);
             if (editing == ARRAY_LIST) drawArrayList(context, client, true);
+            if (editing == SWORD_INFO) drawSwordInfo(context, client, true);
         }
     }
 
@@ -1121,6 +1180,7 @@ public class MenuScreen extends Screen {
             if (clickItem(CPS, mx, my, 7, button)) return true;
             if (clickItem(HOUR, mx, my, 8, button)) return true;
             if (clickItem(COORDS, mx, my, 9, button)) return true;
+            if (clickItem(SWORD_INFO, mx, my, 10, button)) return true;
         }
         if (selected == HUD && clickItem(INVENTORY, mx, my, 0, button)) return true;
         if (selected == HUD && clickItem(ARRAY_LIST, mx, my, 2, button)) return true;
