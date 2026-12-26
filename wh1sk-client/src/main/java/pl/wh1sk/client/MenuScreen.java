@@ -69,6 +69,7 @@ public class MenuScreen extends Screen {
     private boolean editingView = false;
     private boolean editingBrightness = false;
     private boolean editingGlow = false;
+    private boolean editingKnife = false;
 
     private static final String[] STATS = {"FPS", "Ping", "TPS"};
     private static final boolean[] statOn = new boolean[STATS.length];
@@ -132,6 +133,8 @@ public class MenuScreen extends Screen {
         p.setProperty("view.side", String.valueOf(ViewModel.side));
         p.setProperty("glow.enabled", String.valueOf(Glow.enabled));
         p.setProperty("glow.style", String.valueOf(Glow.style));
+        p.setProperty("knife.enabled", String.valueOf(Knife.enabled));
+        p.setProperty("knife.style", String.valueOf(Knife.style));
         p.setProperty("armor.mode", String.valueOf(armorMode));
         p.setProperty("use.mode", String.valueOf(useMode));
         try (OutputStream out = Files.newOutputStream(configFile())) {
@@ -170,6 +173,8 @@ public class MenuScreen extends Screen {
         ViewModel.side = (int) number(p, "view.side", 0, 0, 2);
         Glow.enabled = Boolean.parseBoolean(p.getProperty("glow.enabled"));
         Glow.style = (int) number(p, "glow.style", 0, 0, Glow.STYLES.length - 1);
+        Knife.enabled = Boolean.parseBoolean(p.getProperty("knife.enabled"));
+        Knife.style = (int) number(p, "knife.style", 0, 0, Knife.STYLES.length - 1);
         armorMode = (int) number(p, "armor.mode", 0, 0, 2);
         useMode = (int) number(p, "use.mode", 1, 0, 2);
     }
@@ -451,7 +456,7 @@ public class MenuScreen extends Screen {
         Gui.mouse((mouseX - left()) / scale(), (mouseY - top()) / scale());
         Gui.panel(context, textRenderer, w, panelHeight(), shade(theme[0]), shade(theme[1]), title.getString());
 
-        Gui.view(selected + " " + (editing == null ? "" : editing.name) + editingView + editingBrightness + editingGlow);
+        Gui.view(selected + " " + (editing == null ? "" : editing.name) + editingView + editingBrightness + editingGlow + editingKnife);
         if (!inSettings()) { // w ustawieniach jest tylko przycisk "Wróć"
             for (int i = 0; i < CATEGORIES.length; i++) {
                 box(context, catX(i), 26, CAT_W, CAT_H, i == selected ? theme[1] : theme[2], CATEGORIES[i]);
@@ -494,6 +499,11 @@ public class MenuScreen extends Screen {
             box(context, 10, 90, half, 20, theme[2], "-1%");
             box(context, right, 90, half, 20, theme[2], "+1%");
             box(context, 10, 112, w - 20, 20, theme[2], "Reset (100%)");
+        } else if (editingKnife) {
+            box(context, 10, 46, w - 20, 20, theme[1], "< Wróć (Knife)");
+            for (int i = 0; i < Knife.STYLES.length; i++) {
+                box(context, 10, 68 + i * 22, w - 20, 20, i == Knife.style ? theme[1] : theme[2], Knife.STYLES[i]);
+            }
         } else if (editingGlow) {
             box(context, 10, 46, w - 20, 20, theme[1], "< Wróć (Glow)");
             for (int i = 0; i < Glow.STYLES.length; i++) {
@@ -524,6 +534,7 @@ public class MenuScreen extends Screen {
             circle(context, 0, false, "Kolor: " + COLOR_NAMES[color]);
             circle(context, 1, false, "Jasność: " + brightness + "%");
             circle(context, 2, Glow.enabled, "Glow" + (Glow.enabled ? ": ON" : ": OFF"));
+            circle(context, 3, Knife.enabled, "Knife" + (Knife.enabled ? ": ON" : ": OFF"));
             if (colorsOpen) {
                 for (int n = 0; n < COLOR_NAMES.length; n++) {
                     circle(context, 4 + n, n == color, COLOR_NAMES[n] + (n == color ? ": ON" : ": OFF"));
@@ -567,7 +578,7 @@ public class MenuScreen extends Screen {
     }
 
     private boolean inSettings() {
-        return editing != null || editingView || editingBrightness || editingGlow;
+        return editing != null || editingView || editingBrightness || editingGlow || editingKnife;
     }
 
     private boolean onDot(double mx, double my, int n) {
@@ -659,6 +670,22 @@ public class MenuScreen extends Screen {
         return true;
     }
 
+    private boolean clickKnife(double mx, double my) {
+        int w = panelWidth();
+        if (inside(mx, my, 10, 46, w - 20, 20)) {
+            editingKnife = false;
+            return true;
+        }
+        for (int i = 0; i < Knife.STYLES.length; i++) {
+            if (inside(mx, my, 10, 68 + i * 22, w - 20, 20)) {
+                Knife.style = i;
+                Knife.enabled = true;
+                return true;
+            }
+        }
+        return false;
+    }
+
     private boolean clickGlow(double mx, double my) {
         int w = panelWidth();
         if (inside(mx, my, 10, 46, w - 20, 20)) {
@@ -693,13 +720,14 @@ public class MenuScreen extends Screen {
                 editingView = false;
                 editingBrightness = false;
                 editingGlow = false;
+                editingKnife = false;
                 return true;
             }
         }
-        if (editing != null || editingView || editingBrightness || editingGlow) {
+        if (inSettings()) {
             boolean used = button == 0 && (editing != null ? clickSettings(mx, my)
                     : editingView ? clickView(mx, my)
-                    : editingGlow ? clickGlow(mx, my) : clickBrightness(mx, my));
+                    : editingGlow ? clickGlow(mx, my) : editingKnife ? clickKnife(mx, my) : clickBrightness(mx, my));
             if (used) return true;
             return super.mouseClicked(mouseX, mouseY, button);
         }
@@ -736,6 +764,12 @@ public class MenuScreen extends Screen {
         }
         if (selected == HUD && clickItem(INVENTORY, mx, my, 0, button)) return true;
         if (selected == VISUALS) {
+            // Knife: lewy włącza, prawy otwiera wybór koloru
+            if (onDot(mx, my, 3)) {
+                if (button == 0) Knife.enabled = !Knife.enabled;
+                if (button == 1) editingKnife = true;
+                return true;
+            }
             // Glow: lewy włącza, prawy otwiera wybór koloru
             if (onDot(mx, my, 2)) {
                 if (button == 0) Glow.enabled = !Glow.enabled;
