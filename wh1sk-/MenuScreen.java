@@ -1,0 +1,804 @@
+package pl.wh1sk.client;
+
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.network.PlayerListEntry;
+import net.minecraft.entity.EquipmentSlot;
+import net.minecraft.entity.effect.StatusEffectInstance;
+import net.minecraft.item.ItemStack;
+import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.text.Text;
+import org.lwjgl.glfw.GLFW;
+import pl.wh1sk.client.module.Module;
+import pl.wh1sk.client.module.ModuleManager;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Properties;
+
+public class MenuScreen extends Screen {
+    private static final String[] CATEGORIES = {"Main", "Game", "Visuals", "HUD"};
+    private static final int GAME = 1;
+    private static final int VISUALS = 2;
+    private static final int TAB_WIDTH = 60;
+    private static final int HUD = 3;
+
+    // elementy HUD z własnym rozmiarem i pozycją
+    private static class HudItem {
+        final String name;
+        boolean on = false;
+        float scale = 1.0f;
+        float x = 0; // przesunięcie od domyślnego miejsca
+        float y = 0;
+
+        HudItem(String name) {
+            this.name = name;
+        }
+    }
+
+    private static final HudItem INVENTORY = new HudItem("Inventory");
+    private static final HudItem POTIONS = new HudItem("Potions");
+    private static final HudItem ARMOR = new HudItem("Armor");
+    private static final EquipmentSlot[] ARMOR_SLOTS =
+            {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
+
+    private static final HudItem CPS = new HudItem("CPS");
+    private static final HudItem HOUR = new HudItem("Hour");
+    private static final HudItem USE = new HudItem("Use");
+    private static final HudItem[] HUD_ITEMS = {INVENTORY, POTIONS, ARMOR, CPS, HOUR, USE};
+
+    // format wytrzymałości: 0 = cyfry i %, 1 = tylko %, 2 = tylko cyfry
+    private static final String[] MODES = {"cyfry i %", "tylko %", "tylko cyfry"};
+    private static int armorMode = 0;
+    private static int useMode = 1;
+
+    private static int brightness = 100; // jasność GUI w %
+
+    private static final java.util.ArrayDeque<Long> leftClicks = new java.util.ArrayDeque<>();
+    private static final java.util.ArrayDeque<Long> rightClicks = new java.util.ArrayDeque<>();
+    private static boolean leftDown = false;
+    private static boolean rightDown = false;
+
+    private HudItem editing = null; // otwarte ustawienia
+    private boolean editingView = false;
+    private boolean editingBrightness = false;
+    private boolean editingGlow = false;
+
+    private static final String[] STATS = {"FPS", "Ping", "TPS"};
+    private static final boolean[] statOn = new boolean[STATS.length];
+    private static long sampleTime = 0;
+    private static long sampleTicks = 0;
+    private static float tps = -1;
+
+    // rejestruje napisy na ekranie
+    static {
+        HudRenderCallback.EVENT.register((context, tickCounter) -> renderStats(context));
+    }
+
+    private static final String[] COLOR_NAMES = {"Czerwony", "Czarny", "Biały", "Różowy", "Niebieski"};
+    // dla każdego koloru: tło, pasek/aktywny, przycisk
+    private static final int[][] THEMES = {
+            {0xE0200808, 0xFFC01818, 0xFF6A1010},
+            {0xF0050505, 0xFF404040, 0xFF1C1C1C},
+            {0xF0F4F4F4, 0xFFFFFFFF, 0xFFCFCFCF},
+            {0xE0300A20, 0xFFE8489C, 0xFF8A2A5E},
+            {0xE0081028, 0xFF1F5FD0, 0xFF12306A},
+    };
+
+    // zapisywane w pliku config/wh1sk-client.properties
+    private static int color = 0;
+    private static int selected = 0;
+    private static float offsetX = 0;
+    private static float offsetY = 0;
+
+    private boolean colorsOpen = false;
+    private boolean dragging = false;
+
+    // wywołaj raz przy starcie gry (w Wh1skClient)
+    public static void initConfig() {
+        load();
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> save());
+    }
+
+    private static Path configFile() {
+        return FabricLoader.getInstance().getConfigDir().resolve("wh1sk-client.properties");
+    }
+
+    private static void save() {
+        Properties p = new Properties();
+        p.setProperty("brightness", String.valueOf(brightness));
+        p.setProperty("color", String.valueOf(color));
+        p.setProperty("offsetX", String.valueOf(offsetX));
+        p.setProperty("offsetY", String.valueOf(offsetY));
+        for (int i = 0; i < STATS.length; i++) p.setProperty("stat." + STATS[i], String.valueOf(statOn[i]));
+        for (HudItem e : HUD_ITEMS) {
+            p.setProperty(e.name + ".on", String.valueOf(e.on));
+            p.setProperty(e.name + ".scale", String.valueOf(e.scale));
+            p.setProperty(e.name + ".x", String.valueOf(e.x));
+            p.setProperty(e.name + ".y", String.valueOf(e.y));
+        }
+        p.setProperty("view.enabled", String.valueOf(ViewModel.enabled));
+        p.setProperty("view.x", String.valueOf(ViewModel.x));
+        p.setProperty("view.y", String.valueOf(ViewModel.y));
+        p.setProperty("view.z", String.valueOf(ViewModel.z));
+        p.setProperty("view.size", String.valueOf(ViewModel.size));
+        p.setProperty("view.hand", String.valueOf(ViewModel.hand));
+        p.setProperty("view.side", String.valueOf(ViewModel.side));
+        p.setProperty("glow.enabled", String.valueOf(Glow.enabled));
+        p.setProperty("glow.style", String.valueOf(Glow.style));
+        p.setProperty("armor.mode", String.valueOf(armorMode));
+        p.setProperty("use.mode", String.valueOf(useMode));
+        try (OutputStream out = Files.newOutputStream(configFile())) {
+            p.store(out, "WH1SK CLIENT");
+        } catch (IOException ex) {
+            ex.printStackTrace();
+        }
+    }
+
+    private static void load() {
+        if (!Files.exists(configFile())) return;
+        Properties p = new Properties();
+        try (InputStream in = Files.newInputStream(configFile())) {
+            p.load(in);
+        } catch (IOException | IllegalArgumentException ex) {
+            ex.printStackTrace();
+            return;
+        }
+        brightness = (int) number(p, "brightness", 100, 1, 200);
+        color = (int) number(p, "color", 0, 0, THEMES.length - 1);
+        offsetX = number(p, "offsetX", 0, -10000, 10000);
+        offsetY = number(p, "offsetY", 0, -10000, 10000);
+        for (int i = 0; i < STATS.length; i++) statOn[i] = Boolean.parseBoolean(p.getProperty("stat." + STATS[i]));
+        for (HudItem e : HUD_ITEMS) {
+            e.on = Boolean.parseBoolean(p.getProperty(e.name + ".on"));
+            e.scale = number(p, e.name + ".scale", 1, 0.5f, 2);
+            e.x = number(p, e.name + ".x", 0, -10000, 10000);
+            e.y = number(p, e.name + ".y", 0, -10000, 10000);
+        }
+        ViewModel.enabled = Boolean.parseBoolean(p.getProperty("view.enabled"));
+        ViewModel.x = number(p, "view.x", 0, -100, 100);
+        ViewModel.y = number(p, "view.y", 0, -100, 100);
+        ViewModel.z = number(p, "view.z", 0, -100, 100);
+        ViewModel.size = number(p, "view.size", 1, 0.2f, 3);
+        ViewModel.hand = (int) number(p, "view.hand", 0, 0, 2);
+        ViewModel.side = (int) number(p, "view.side", 0, 0, 2);
+        Glow.enabled = Boolean.parseBoolean(p.getProperty("glow.enabled"));
+        Glow.style = (int) number(p, "glow.style", 0, 0, Glow.STYLES.length - 1);
+        armorMode = (int) number(p, "armor.mode", 0, 0, 2);
+        useMode = (int) number(p, "use.mode", 1, 0, 2);
+    }
+
+    // liczba z pliku, a gdy jej brak albo jest zepsuta, wartość domyślna
+    private static float number(Properties p, String key, float def, float min, float max) {
+        try {
+            float v = Float.parseFloat(p.getProperty(key, String.valueOf(def)));
+            return Float.isFinite(v) ? Math.max(min, Math.min(max, v)) : def;
+        } catch (NumberFormatException ex) {
+            return def;
+        }
+    }
+
+    private static void renderStats(DrawContext context) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.world == null || client.player == null || client.options.hudHidden) return;
+        updateTps(client);
+        if (INVENTORY.on) drawInventory(context, client);
+        if (POTIONS.on) drawPotions(context, client, false);
+        if (ARMOR.on) drawArmor(context, client, false);
+        if (CPS.on) {
+            countClicks(client);
+            drawCps(context, client);
+        }
+        if (HOUR.on) drawHour(context, client);
+        if (USE.on) drawUse(context, client, false);
+        int y = 5;
+        for (int i = 0; i < STATS.length; i++) {
+            if (!statOn[i]) continue;
+            String value;
+            if (i == 0) {
+                value = String.valueOf(client.getCurrentFps());
+            } else if (i == 1) {
+                PlayerListEntry entry = client.getNetworkHandler() == null ? null
+                        : client.getNetworkHandler().getPlayerListEntry(client.player.getUuid());
+                value = entry == null ? "..." : entry.getLatency() + " ms";
+            } else {
+                value = tps < 0 ? "..." : String.format("~%.1f", tps);
+            }
+            context.drawTextWithShadow(client.textRenderer, STATS[i] + ": " + value, 5, y, 0xFFFFFFFF);
+            y += 11;
+        }
+    }
+
+    // ustawia pozycję i skalę elementu; po rysowaniu trzeba zrobić pop()
+    private static void place(DrawContext context, HudItem e, float baseX, float baseY, int w, int h) {
+        float maxX = Math.max(0, context.getScaledWindowWidth() - w * e.scale);
+        float maxY = Math.max(0, context.getScaledWindowHeight() - h * e.scale);
+        float x = Math.max(0, Math.min(baseX + e.x, maxX));
+        float y = Math.max(0, Math.min(baseY + e.y, maxY));
+        e.x = x - baseX; // żeby pozycja nie uciekała poza ekran
+        e.y = y - baseY;
+
+        context.getMatrices().push();
+        context.getMatrices().translate(x, y, 0);
+        context.getMatrices().scale(e.scale, e.scale, 1);
+    }
+
+    // 3 rzędy ekwipunku (sloty 9-35) nad paskiem z itemami
+    private static void drawInventory(DrawContext context, MinecraftClient client) {
+        if (client.player == null) return;
+        HudItem e = INVENTORY;
+        place(context, e, (context.getScaledWindowWidth() - 162 * e.scale) / 2,
+                context.getScaledWindowHeight() - 60 - 54 * e.scale, 162, 54);
+        for (int i = 0; i < 27; i++) {
+            int sx = (i % 9) * 18;
+            int sy = (i / 9) * 18;
+            context.fill(sx, sy, sx + 17, sy + 17, 0x90000000);
+            ItemStack stack = client.player.getInventory().getStack(9 + i);
+            Glow.draw(context, sx, sy, stack);
+            context.drawItem(stack, sx, sy);
+            context.drawStackOverlay(client.textRenderer, stack, sx, sy);
+        }
+        context.getMatrices().pop();
+    }
+
+    // aktywne efekty: nazwa, poziom i czas
+    private static void drawPotions(DrawContext context, MinecraftClient client, boolean preview) {
+        if (client.player == null) return;
+        java.util.List<String> lines = new java.util.ArrayList<>();
+        for (StatusEffectInstance effect : client.player.getStatusEffects()) {
+            int seconds = effect.getDuration() / 20;
+            String time = effect.isInfinite() ? "∞" : String.format("%d:%02d", seconds / 60, seconds % 60);
+            lines.add(effect.getEffectType().value().getName().getString()
+                    + " " + (effect.getAmplifier() + 1) + "  " + time);
+        }
+        if (lines.isEmpty()) {
+            if (!preview) return;
+            lines.add("Brak efektów");
+        }
+        int w = 0;
+        for (String line : lines) w = Math.max(w, client.textRenderer.getWidth(line));
+        // domyślnie w prawym górnym rogu
+        place(context, POTIONS, context.getScaledWindowWidth() - w * POTIONS.scale - 5, 5, w, lines.size() * 11);
+        for (int i = 0; i < lines.size(); i++) {
+            context.drawTextWithShadow(client.textRenderer, lines.get(i), 0, i * 11, 0xFFFFFFFF);
+        }
+        context.getMatrices().pop();
+    }
+
+    // ile wytrzymałości zostało, w wybranym formacie
+    private static String durabilityText(ItemStack stack, int mode) {
+        int left = stack.getMaxDamage() - stack.getDamage();
+        int percent = left * 100 / stack.getMaxDamage();
+        if (mode == 1) return percent + "%";
+        if (mode == 2) return String.valueOf(left);
+        return left + " (" + percent + "%)";
+    }
+
+    private static int durabilityColor(ItemStack stack) {
+        int percent = (stack.getMaxDamage() - stack.getDamage()) * 100 / stack.getMaxDamage();
+        return percent > 50 ? 0xFF55FF55 : percent > 20 ? 0xFFFFFF55 : 0xFFFF5555;
+    }
+
+    // założona zbroja i ile wytrzymałości zostało
+    private static void drawArmor(DrawContext context, MinecraftClient client, boolean preview) {
+        if (client.player == null) return;
+        java.util.List<ItemStack> armor = new java.util.ArrayList<>();
+        for (EquipmentSlot slot : ARMOR_SLOTS) {
+            ItemStack stack = client.player.getEquippedStack(slot);
+            if (!stack.isEmpty()) armor.add(stack);
+        }
+        if (armor.isEmpty() && !preview) return;
+        int w = 90;
+        int h = Math.max(1, armor.size()) * 18;
+        // domyślnie po lewej na środku
+        place(context, ARMOR, 5, (context.getScaledWindowHeight() - h * ARMOR.scale) / 2, w, h);
+        if (armor.isEmpty()) {
+            context.drawTextWithShadow(client.textRenderer, "Brak zbroi", 0, 5, 0xFFFFFFFF);
+        }
+        for (int i = 0; i < armor.size(); i++) {
+            ItemStack stack = armor.get(i);
+            context.drawItem(stack, 0, i * 18);
+            context.drawStackOverlay(client.textRenderer, stack, 0, i * 18);
+            if (stack.isDamageable()) {
+                context.drawTextWithShadow(client.textRenderer, durabilityText(stack, armorMode),
+                        20, i * 18 + 5, durabilityColor(stack));
+            }
+        }
+        context.getMatrices().pop();
+    }
+
+    // wytrzymałość tego, co trzymasz w głównej ręce (kilof, miecz itd.)
+    private static void drawUse(DrawContext context, MinecraftClient client, boolean preview) {
+        if (client.player == null) return;
+        ItemStack stack = client.player.getMainHandStack();
+        boolean tool = !stack.isEmpty() && stack.isDamageable();
+        if (!tool && !preview) return;
+        String text = tool ? durabilityText(stack, useMode) : "Use: brak";
+        int textX = tool ? 20 : 0;
+        int w = textX + client.textRenderer.getWidth(text);
+        // domyślnie na prawo od paska z itemami
+        place(context, USE, context.getScaledWindowWidth() / 2f + 98,
+                context.getScaledWindowHeight() - 19, w, 16);
+        if (tool) context.drawItem(stack, 0, 0);
+        context.drawTextWithShadow(client.textRenderer, text, textX, 4,
+                tool ? durabilityColor(stack) : 0xFFFFFFFF);
+        context.getMatrices().pop();
+    }
+
+    // liczy kliknięcia z ostatniej sekundy
+    private static void countClicks(MinecraftClient client) {
+        long handle = client.getWindow().getHandle();
+        boolean playing = client.currentScreen == null;
+        boolean left = playing && GLFW.glfwGetMouseButton(handle, GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
+        boolean right = playing && GLFW.glfwGetMouseButton(handle, GLFW.GLFW_MOUSE_BUTTON_RIGHT) == GLFW.GLFW_PRESS;
+        long now = System.currentTimeMillis();
+        if (left && !leftDown) leftClicks.add(now);
+        if (right && !rightDown) rightClicks.add(now);
+        leftDown = left;
+        rightDown = right;
+        while (!leftClicks.isEmpty() && now - leftClicks.peekFirst() > 1000) leftClicks.pollFirst();
+        while (!rightClicks.isEmpty() && now - rightClicks.peekFirst() > 1000) rightClicks.pollFirst();
+    }
+
+    private static void drawCps(DrawContext context, MinecraftClient client) {
+        drawLabel(context, client, CPS, "CPS: " + leftClicks.size() + " | " + rightClicks.size(), 5, 45);
+    }
+
+    private static void drawHour(DrawContext context, MinecraftClient client) {
+        String time = java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
+        float x = (context.getScaledWindowWidth() - client.textRenderer.getWidth(time) * HOUR.scale) / 2;
+        drawLabel(context, client, HOUR, time, x, 5);
+    }
+
+    private static void drawLabel(DrawContext context, MinecraftClient client, HudItem e, String text,
+                                  float baseX, float baseY) {
+        place(context, e, baseX, baseY, client.textRenderer.getWidth(text), 9);
+        context.drawTextWithShadow(client.textRenderer, text, 0, 0, 0xFFFFFFFF);
+        context.getMatrices().pop();
+    }
+
+    // przybliżone TPS: ile ticków świata minęło przez około 5 sekund
+    private static void updateTps(MinecraftClient client) {
+        long now = System.currentTimeMillis();
+        long ticks = client.world.getTime();
+        long passed = now - sampleTime;
+        if (passed < 5000) return;
+        if (passed < 7000 && ticks >= sampleTicks) {
+            tps = Math.min(20f, (ticks - sampleTicks) * 1000f / passed);
+        } else {
+            tps = -1;
+        }
+        sampleTime = now;
+        sampleTicks = ticks;
+    }
+
+    // równe odstępy, ostatnia kategoria dotyka prawej krawędzi
+    private int tabX(int i) {
+        int gap = (panelWidth() - CATEGORIES.length * TAB_WIDTH) / CATEGORIES.length;
+        return panelWidth() - (CATEGORIES.length - i) * TAB_WIDTH - (CATEGORIES.length - 1 - i) * gap;
+    }
+
+    public MenuScreen() {
+        super(Text.literal("MEDUZA CLIENT"));
+    }
+
+    // wielkość tekstu i przycisków (max 2x)
+    private float scale() {
+        return Math.min(2.0f, Math.min(width * 0.92f / 320, height * 0.9f / 180));
+    }
+
+    // okno zajmuje prawie cały ekran
+    private int panelWidth() {
+        return (int) (width * 0.92f / scale());
+    }
+
+    private int panelHeight() {
+        return (int) (height * 0.9f / scale());
+    }
+
+    private float left() {
+        float x = (width - panelWidth() * scale()) / 2 + offsetX;
+        return Math.max(40 - panelWidth() * scale(), Math.min(x, width - 40));
+    }
+
+    private float top() {
+        float y = (height - panelHeight() * scale()) / 2 + offsetY;
+        return Math.max(0, Math.min(y, height - 22 * scale()));
+    }
+
+    // poniżej 100% przyciemnia, powyżej rozjaśnia
+    private static int shade(int argb) {
+        float f = brightness / 100f;
+        int result = argb & 0xFF000000;
+        for (int shift = 0; shift <= 16; shift += 8) {
+            int c = (argb >> shift) & 0xFF;
+            float v = f <= 1 ? c * (0.2f + 0.8f * f) : c + (255 - c) * (f - 1) * 0.7f;
+            result |= Math.round(v) << shift;
+        }
+        return result;
+    }
+
+    // ciemny napis na jasnym tle, biały na ciemnym
+    private static int textColor(int fill) {
+        int light = (((fill >> 16) & 0xFF) * 3 + ((fill >> 8) & 0xFF) * 6 + (fill & 0xFF)) / 10;
+        return light > 140 ? 0xFF101010 : 0xFFFFFFFF;
+    }
+
+    private void box(DrawContext context, int x, int y, int w, int h, int fill, String label) {
+        Gui.button(context, textRenderer, x, y, w, h, shade(fill), label);
+    }
+
+    private static boolean inside(double mx, double my, int x, int y, int w, int h) {
+        return mx >= x && mx < x + w && my >= y && my < y + h;
+    }
+
+    @Override
+    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
+        super.renderBackground(context, mouseX, mouseY, delta);
+        int[] theme = THEMES[color];
+        int w = panelWidth();
+
+        context.getMatrices().push();
+        context.getMatrices().translate(left(), top(), 0);
+        context.getMatrices().scale(scale(), scale(), 1);
+
+        Gui.mouse((mouseX - left()) / scale(), (mouseY - top()) / scale());
+        Gui.panel(context, textRenderer, w, panelHeight(), shade(theme[0]), shade(theme[1]), title.getString());
+
+        Gui.view(selected + " " + (editing == null ? "" : editing.name) + editingView + editingBrightness + editingGlow);
+        if (!inSettings()) { // w ustawieniach jest tylko przycisk "Wróć"
+            for (int i = 0; i < CATEGORIES.length; i++) {
+                box(context, catX(i), 26, CAT_W, CAT_H, i == selected ? theme[1] : theme[2], CATEGORIES[i]);
+            }
+        }
+
+        int y = 46;
+        int half = (w - 24) / 2;
+        int right = 14 + half;
+        if (editing != null) {
+            box(context, 10, 46, w - 20, 20, theme[1], "< Wróć (" + editing.name + ")");
+            box(context, 10, 68, half, 20, theme[2], "Mniejsze (-)");
+            box(context, right, 68, half, 20, theme[2], "Większe (+) " + Math.round(editing.scale * 100) + "%");
+            box(context, 10, 90, half, 20, theme[2], "W lewo");
+            box(context, right, 90, half, 20, theme[2], "W prawo");
+            box(context, 10, 112, half, 20, theme[2], "W górę");
+            box(context, right, 112, half, 20, theme[2], "W dół");
+            box(context, 10, 134, w - 20, 20, theme[2], "Reset");
+            if (editing == ARMOR || editing == USE) {
+                int mode = editing == ARMOR ? armorMode : useMode;
+                box(context, 10, 156, w - 20, 20, theme[2], "Wytrzymałość: " + MODES[mode]);
+            }
+        } else if (editingView) {
+            box(context, 10, 46, half, 20, theme[1], "< Wróć (View Model)");
+            box(context, right, 46, half, 20, theme[2], "Działa na: " + ViewModel.SIDES[ViewModel.side]);
+            box(context, 10, 68, half, 20, theme[2], "Mniejsze (-)");
+            box(context, right, 68, half, 20, theme[2], "Większe (+) " + Math.round(ViewModel.size * 100) + "%");
+            box(context, 10, 90, half, 20, theme[2], "X - (lewo)");
+            box(context, right, 90, half, 20, theme[2], "X + (prawo) " + String.format("%.2f", ViewModel.x));
+            box(context, 10, 112, half, 20, theme[2], "Y - (dół)");
+            box(context, right, 112, half, 20, theme[2], "Y + (góra) " + String.format("%.2f", ViewModel.y));
+            box(context, 10, 134, half, 20, theme[2], "Z - (dalej)");
+            box(context, right, 134, half, 20, theme[2], "Z + (bliżej) " + String.format("%.2f", ViewModel.z));
+            box(context, 10, 156, half, 20, theme[2], "Reset");
+            box(context, right, 156, half, 20, theme[2], "Ręka: " + ViewModel.HANDS[ViewModel.hand]);
+        } else if (editingBrightness) {
+            box(context, 10, 46, w - 20, 20, theme[1], "< Wróć (Jasność " + brightness + "%)");
+            box(context, 10, 68, half, 20, theme[2], "-10%");
+            box(context, right, 68, half, 20, theme[2], "+10%");
+            box(context, 10, 90, half, 20, theme[2], "-1%");
+            box(context, right, 90, half, 20, theme[2], "+1%");
+            box(context, 10, 112, w - 20, 20, theme[2], "Reset (100%)");
+        } else if (editingGlow) {
+            box(context, 10, 46, w - 20, 20, theme[1], "< Wróć (Glow)");
+            for (int i = 0; i < Glow.STYLES.length; i++) {
+                box(context, 10, 68 + i * 22, w - 20, 20, i == Glow.style ? theme[1] : theme[2], Glow.STYLES[i]);
+            }
+        } else if (selected == 0) {
+            for (Module module : ModuleManager.MODULES) {
+                String label = module.getName() + (module.isEnabled() ? ": ON" : ": OFF");
+                box(context, 10, y, w - 20, 20, module.isEnabled() ? theme[1] : theme[2], label);
+                y += 22;
+            }
+            if (ModuleManager.MODULES.isEmpty()) {
+                box(context, 10, y, w - 20, 20, theme[2], "Brak modułów");
+            }
+        } else if (selected == GAME) {
+            for (int n = 0; n < STATS.length; n++) {
+                circle(context, n, statOn[n], STATS[n] + (statOn[n] ? ": ON" : ": OFF"));
+            }
+            toggleCircle(context, POTIONS, 3);
+            toggleCircle(context, USE, 4);
+            toggleCircle(context, ARMOR, 5);
+            circle(context, 6, ViewModel.enabled, "View Model" + (ViewModel.enabled ? ": ON" : ": OFF"));
+            toggleCircle(context, CPS, 7);
+            toggleCircle(context, HOUR, 8);
+        } else if (selected == HUD) {
+            toggleCircle(context, INVENTORY, 0);
+        } else if (selected == VISUALS) {
+            circle(context, 0, false, "Kolor: " + COLOR_NAMES[color]);
+            circle(context, 1, false, "Jasność: " + brightness + "%");
+            circle(context, 2, Glow.enabled, "Glow" + (Glow.enabled ? ": ON" : ": OFF"));
+            if (colorsOpen) {
+                for (int n = 0; n < COLOR_NAMES.length; n++) {
+                    circle(context, 4 + n, n == color, COLOR_NAMES[n] + (n == color ? ": ON" : ": OFF"));
+                }
+            }
+        }
+
+        context.getMatrices().pop();
+
+        // podgląd w czasie ustawiania
+        if (editing != null && client != null) {
+            if (editing == INVENTORY) drawInventory(context, client);
+            if (editing == POTIONS) drawPotions(context, client, true);
+            if (editing == ARMOR) drawArmor(context, client, true);
+            if (editing == CPS) drawCps(context, client);
+            if (editing == HOUR) drawHour(context, client);
+            if (editing == USE) drawUse(context, client, true);
+        }
+    }
+
+    // koła: kategorie u góry, moduły w siatce po 5
+    private static final int CAT_W = 64;
+    private static final int CAT_H = 15;
+    private static final int ROW_H = 19; // moduły w dwóch kolumnach
+
+    private int catX(int i) {
+        int total = CATEGORIES.length * CAT_W + (CATEGORIES.length - 1) * 10;
+        return (panelWidth() - total) / 2 + i * (CAT_W + 10);
+    }
+
+    private int rowW() {
+        return (panelWidth() - 24) / 2;
+    }
+
+    private int dotX(int n) {
+        return 10 + (n % 2) * (rowW() + 4);
+    }
+
+    private int dotY(int n) {
+        return 46 + (n / 2) * 22;
+    }
+
+    private boolean inSettings() {
+        return editing != null || editingView || editingBrightness || editingGlow;
+    }
+
+    private boolean onDot(double mx, double my, int n) {
+        return inside(mx, my, dotX(n), dotY(n), rowW(), ROW_H);
+    }
+
+    private void circle(DrawContext context, int n, boolean active, String label) {
+        box(context, dotX(n), dotY(n), rowW(), ROW_H, THEMES[color][2], label);
+    }
+
+    private void toggleCircle(DrawContext context, HudItem e, int n) {
+        circle(context, n, e.on, e.name + (e.on ? ": ON" : ": OFF"));
+    }
+
+    // lewy przycisk włącza, prawy otwiera ustawienia
+    private boolean clickItem(HudItem e, double mx, double my, int n, int button) {
+        if (!onDot(mx, my, n)) return false;
+        if (button == 0) e.on = !e.on;
+        if (button == 1) editing = e;
+        return true;
+    }
+
+    private boolean clickSettings(double mx, double my) {
+        int w = panelWidth();
+        int half = (w - 24) / 2;
+        int right = 14 + half;
+        HudItem e = editing;
+        if (inside(mx, my, 10, 46, w - 20, 20)) editing = null;
+        else if (inside(mx, my, 10, 68, half, 20)) e.scale = Math.max(0.5f, e.scale - 0.1f);
+        else if (inside(mx, my, right, 68, half, 20)) e.scale = Math.min(2.0f, e.scale + 0.1f);
+        else if (inside(mx, my, 10, 90, half, 20)) e.x -= 10;
+        else if (inside(mx, my, right, 90, half, 20)) e.x += 10;
+        else if (inside(mx, my, 10, 112, half, 20)) e.y -= 10;
+        else if (inside(mx, my, right, 112, half, 20)) e.y += 10;
+        else if (inside(mx, my, 10, 134, w - 20, 20)) {
+            e.scale = 1.0f;
+            e.x = 0;
+            e.y = 0;
+        } else if (e == ARMOR && inside(mx, my, 10, 156, w - 20, 20)) {
+            armorMode = (armorMode + 1) % MODES.length;
+        } else if (e == USE && inside(mx, my, 10, 156, w - 20, 20)) {
+            useMode = (useMode + 1) % MODES.length;
+        } else return false;
+        return true;
+    }
+
+    private boolean clickView(double mx, double my) {
+        int w = panelWidth();
+        int half = (w - 24) / 2;
+        int right = 14 + half;
+        if (inside(mx, my, 10, 46, half, 20)) editingView = false;
+        else if (inside(mx, my, right, 46, half, 20)) {
+            ViewModel.side = (ViewModel.side + 1) % ViewModel.SIDES.length;
+        }
+        else if (inside(mx, my, 10, 68, half, 20)) ViewModel.size = Math.max(0.2f, ViewModel.size - 0.1f);
+        else if (inside(mx, my, right, 68, half, 20)) ViewModel.size = Math.min(3.0f, ViewModel.size + 0.1f);
+        else if (inside(mx, my, 10, 90, half, 20)) ViewModel.x -= 0.05f;
+        else if (inside(mx, my, right, 90, half, 20)) ViewModel.x += 0.05f;
+        else if (inside(mx, my, 10, 112, half, 20)) ViewModel.y -= 0.05f;
+        else if (inside(mx, my, right, 112, half, 20)) ViewModel.y += 0.05f;
+        else if (inside(mx, my, 10, 134, half, 20)) ViewModel.z -= 0.05f;
+        else if (inside(mx, my, right, 134, half, 20)) ViewModel.z += 0.05f;
+        else if (inside(mx, my, 10, 156, half, 20)) {
+            ViewModel.x = 0;
+            ViewModel.y = 0;
+            ViewModel.z = 0;
+            ViewModel.size = 1.0f;
+            ViewModel.hand = 0;
+            ViewModel.side = 0;
+        } else if (inside(mx, my, right, 156, half, 20)) {
+            ViewModel.hand = (ViewModel.hand + 1) % ViewModel.HANDS.length;
+        } else return false;
+        return true;
+    }
+
+    private boolean clickBrightness(double mx, double my) {
+        int w = panelWidth();
+        int half = (w - 24) / 2;
+        int right = 14 + half;
+        int value = brightness;
+        if (inside(mx, my, 10, 46, w - 20, 20)) editingBrightness = false;
+        else if (inside(mx, my, 10, 68, half, 20)) value -= 10;
+        else if (inside(mx, my, right, 68, half, 20)) value += 10;
+        else if (inside(mx, my, 10, 90, half, 20)) value -= 1;
+        else if (inside(mx, my, right, 90, half, 20)) value += 1;
+        else if (inside(mx, my, 10, 112, w - 20, 20)) value = 100;
+        else return false;
+        brightness = Math.max(1, Math.min(200, value));
+        return true;
+    }
+
+    private boolean clickGlow(double mx, double my) {
+        int w = panelWidth();
+        if (inside(mx, my, 10, 46, w - 20, 20)) {
+            editingGlow = false;
+            return true;
+        }
+        for (int i = 0; i < Glow.STYLES.length; i++) {
+            if (inside(mx, my, 10, 68 + i * 22, w - 20, 20)) {
+                Glow.style = i;
+                Glow.enabled = true; // żeby zmianę było widać
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        double mx = (mouseX - left()) / scale();
+        double my = (mouseY - top()) / scale();
+        int w = panelWidth();
+
+        if (button == 0 && inside(mx, my, 0, 0, w, 22)) {
+            dragging = true;
+            return true;
+        }
+        for (int i = 0; i < CATEGORIES.length; i++) {
+            if (!inSettings() && button == 0 && inside(mx, my, catX(i), 26, CAT_W, CAT_H)) {
+                selected = i;
+                colorsOpen = false;
+                editing = null;
+                editingView = false;
+                editingBrightness = false;
+                editingGlow = false;
+                return true;
+            }
+        }
+        if (editing != null || editingView || editingBrightness || editingGlow) {
+            boolean used = button == 0 && (editing != null ? clickSettings(mx, my)
+                    : editingView ? clickView(mx, my)
+                    : editingGlow ? clickGlow(mx, my) : clickBrightness(mx, my));
+            if (used) return true;
+            return super.mouseClicked(mouseX, mouseY, button);
+        }
+        if (selected == 0) {
+            int y = 46;
+            for (Module module : ModuleManager.MODULES) {
+                if (button == 0 && inside(mx, my, 10, y, w - 20, 20)) {
+                    module.toggle();
+                    return true;
+                }
+                y += 22;
+            }
+        }
+        if (selected == GAME) {
+            for (int n = 0; n < STATS.length; n++) {
+                if (button == 0 && onDot(mx, my, n)) {
+                    statOn[n] = !statOn[n];
+                    return true;
+                }
+            }
+            if (onDot(mx, my, 6)) {
+                if (button == 0) ViewModel.enabled = !ViewModel.enabled;
+                if (button == 1) {
+                    editingView = true;
+                    ViewModel.enabled = true; // żeby zmiany było widać
+                }
+                return true;
+            }
+            if (clickItem(POTIONS, mx, my, 3, button)) return true;
+            if (clickItem(USE, mx, my, 4, button)) return true;
+            if (clickItem(ARMOR, mx, my, 5, button)) return true;
+            if (clickItem(CPS, mx, my, 7, button)) return true;
+            if (clickItem(HOUR, mx, my, 8, button)) return true;
+        }
+        if (selected == HUD && clickItem(INVENTORY, mx, my, 0, button)) return true;
+        if (selected == VISUALS) {
+            // Glow: lewy włącza, prawy otwiera wybór koloru
+            if (onDot(mx, my, 2)) {
+                if (button == 0) Glow.enabled = !Glow.enabled;
+                if (button == 1) editingGlow = true;
+                return true;
+            }
+            // prawy przycisk rozwija i zwija listę
+            if (button == 1 && onDot(mx, my, 0)) {
+                colorsOpen = !colorsOpen;
+                return true;
+            }
+            if (onDot(mx, my, 1)) {
+                editingBrightness = true;
+                return true;
+            }
+            if (button == 0 && colorsOpen) {
+                for (int n = 0; n < COLOR_NAMES.length; n++) {
+                    if (onDot(mx, my, 4 + n)) {
+                        color = n;
+                        return true;
+                    }
+                }
+            }
+        }
+        return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY) {
+        if (dragging) {
+            float x = left() + (float) deltaX;
+            float y = top() + (float) deltaY;
+            offsetX = x - (width - panelWidth() * scale()) / 2;
+            offsetY = y - (height - panelHeight() * scale()) / 2;
+            return true;
+        }
+        return super.mouseDragged(mouseX, mouseY, button, deltaX, deltaY);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        dragging = false;
+        return super.mouseReleased(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (Wh1skClient.menuKey.matchesKey(keyCode, scanCode)) {
+            close();
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    // zapis po każdym zamknięciu menu
+    @Override
+    public void removed() {
+        save();
+        super.removed();
+    }
+
+    @Override
+    public boolean shouldPause() {
+        return false;
+    }
+}
