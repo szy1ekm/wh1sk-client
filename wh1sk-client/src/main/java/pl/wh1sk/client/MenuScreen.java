@@ -108,6 +108,7 @@ public class MenuScreen extends Screen {
     static {
         HitEffect.register();
         AntiTrap.register();
+        NameTags.register();
         // zamyka okno tabliczki od razu po otwarciu (tekst zostaje bez zmian)
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (noSignGui
@@ -183,6 +184,8 @@ public class MenuScreen extends Screen {
         p.setProperty("antitrap.enabled", String.valueOf(AntiTrap.enabled));
         for (int i = 0; i < AntiTrap.hide.length; i++) p.setProperty("antitrap." + i, String.valueOf(AntiTrap.hide[i]));
         p.setProperty("nosigngui.enabled", String.valueOf(noSignGui));
+        p.setProperty("nametags.enabled", String.valueOf(NameTags.enabled));
+        p.setProperty("nametags.percent", String.valueOf(NameTags.percent));
         p.setProperty("nameprotect.enabled", String.valueOf(NameProtect.enabled));
         p.setProperty("binds.enabled", String.valueOf(bindsOn));
         for (var bind : BINDS.entrySet()) p.setProperty("bind." + bind.getKey(), String.valueOf(bind.getValue()));
@@ -235,6 +238,8 @@ public class MenuScreen extends Screen {
         HitEffect.style = (int) number(p, "effect.style", 0, 0, HitEffect.STYLES.length - 1);
         Knife.inspectKey = (int) number(p, "knife.key", GLFW.GLFW_KEY_F, GLFW.GLFW_KEY_SPACE, GLFW.GLFW_KEY_LAST);
         NameProtect.enabled = Boolean.parseBoolean(p.getProperty("nameprotect.enabled"));
+        NameTags.enabled = Boolean.parseBoolean(p.getProperty("nametags.enabled"));
+        NameTags.percent = Boolean.parseBoolean(p.getProperty("nametags.percent", "true"));
         noSignGui = Boolean.parseBoolean(p.getProperty("nosigngui.enabled"));
         AntiTrap.enabled = Boolean.parseBoolean(p.getProperty("antitrap.enabled"));
         for (int i = 0; i < AntiTrap.hide.length; i++) {
@@ -302,6 +307,7 @@ public class MenuScreen extends Screen {
             case "Effect" -> HitEffect.enabled = !HitEffect.enabled;
             case "AntiTrap" -> AntiTrap.enabled = !AntiTrap.enabled;
             case "NoSignGui" -> noSignGui = !noSignGui;
+            case "NameTags" -> NameTags.enabled = !NameTags.enabled;
             case "NameProtect" -> NameProtect.enabled = !NameProtect.enabled;
             default -> {
                 for (Module module : ModuleManager.MODULES) {
@@ -317,7 +323,8 @@ public class MenuScreen extends Screen {
             if (onDot(mx, my, 0)) return "NameProtect";
             if (onDot(mx, my, 2)) return "AntiTrap";
             if (onDot(mx, my, 3)) return "NoSignGui";
-            int y = 90;
+            if (onDot(mx, my, 4)) return "NameTags";
+            int y = 112;
             for (Module module : ModuleManager.MODULES) {
                 if (inside(mx, my, 10, y, panelWidth() - 20, 20)) return module.getName();
                 y += 22;
@@ -481,6 +488,7 @@ public class MenuScreen extends Screen {
             if (module.isEnabled()) names.add(module.getName());
         }
         if (NameProtect.enabled) names.add("NameProtect");
+        if (NameTags.enabled) names.add("NameTags");
         if (noSignGui) names.add("NoSignGui");
         if (AntiTrap.enabled) names.add("AntiTrap");
         for (int i = 0; i < STATS.length; i++) {
@@ -925,7 +933,9 @@ public class MenuScreen extends Screen {
             circle(context, 1, bindsOn, "Bind" + (bindsOn ? ": ON" : ": OFF"));
             circle(context, 2, AntiTrap.enabled, "AntiTrap" + (AntiTrap.enabled ? ": ON" : ": OFF"));
             circle(context, 3, noSignGui, "NoSignGui" + (noSignGui ? ": ON" : ": OFF"));
-            y = 90;
+            circle(context, 4, NameTags.enabled, "NameTags" + (NameTags.enabled ? ": ON" : ": OFF")
+                    + (NameTags.percent ? " (%)" : " (cyfry)"));
+            y = 112;
             for (Module module : ModuleManager.MODULES) {
                 String label = module.getName() + (module.isEnabled() ? ": ON" : ": OFF");
                 box(context, 10, y, w - 20, 20, module.isEnabled() ? theme[1] : theme[2], label);
@@ -1235,11 +1245,16 @@ public class MenuScreen extends Screen {
                 if (button == 1) editingAntiTrap = true;
                 return true;
             }
+            if (onDot(mx, my, 4)) { // lewy włącza, prawy zmienia cyfry / procenty
+                if (button == 0) NameTags.enabled = !NameTags.enabled;
+                if (button == 1) NameTags.percent = !NameTags.percent;
+                return true;
+            }
             if (button == 0 && onDot(mx, my, 3)) {
                 noSignGui = !noSignGui;
                 return true;
             }
-            int y = 90;
+            int y = 112;
             for (Module module : ModuleManager.MODULES) {
                 if (button == 0 && inside(mx, my, 10, y, w - 20, 20)) {
                     module.toggle();
