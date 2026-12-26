@@ -40,6 +40,15 @@ public class Gui {
         mouseY = y;
     }
 
+    // zmiana widoku uruchamia animację
+    public static void view(String current) {
+        if (!current.equals(view)) {
+            view = current;
+            viewStart = System.currentTimeMillis();
+            ANIM.clear();
+        }
+    }
+
     public static void panel(DrawContext context, TextRenderer text, int w, int h,
                              int background, int accent, String title) {
         long now = System.currentTimeMillis();
@@ -74,15 +83,6 @@ public class Gui {
     public static void button(DrawContext context, TextRenderer text, int x, int y, int w, int h,
                               int color, String label) {
         long now = System.currentTimeMillis();
-        // pierwszy przycisk treści mówi, w którym widoku jesteśmy
-        if (x == 10 && y == 46) {
-            String current = label.split(":")[0].replaceAll("[0-9%]", "");
-            if (!current.equals(view)) {
-                view = current;
-                viewStart = now;
-                ANIM.clear();
-            }
-        }
         boolean hover = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
 
         // kolor i podświetlenie zmieniają się płynnie
@@ -104,6 +104,11 @@ public class Gui {
         float p = y >= 40 ? ease((now - viewStart - (y - 46)) / 350f) : 1;
         x -= Math.round((1 - p) * 10);
         fill = fade(fill, p);
+
+        if (w == h) {
+            circle(context, text, x, y, w, fill, label, a, p);
+            return;
+        }
 
         if (a[3] > 0.05f) round(context, x - 1, y - 1, w + 2, h + 2, fade(0xB0FFFFFF, a[3] * p)); // obwódka
         round(context, x, y, w, h, fill);
@@ -127,11 +132,34 @@ public class Gui {
         }
     }
 
+    private static void circle(DrawContext context, TextRenderer text, int x, int y, int size,
+                               int fill, String label, float[] a, float p) {
+        int ring = mix(readable(fill), 0xFF35C759, a[4]); // zielona obwódka = włączone
+        if (a[3] > 0.05f) round(context, x - 2, y - 2, size + 4, size + 4, fade(0x60FFFFFF, a[3] * p));
+        round(context, x, y, size, size, fade(ring, p));
+        round(context, x + 2, y + 2, size - 4, size - 4, fill);
+
+        String[] lines = label.replace(": ON", "").replace(": OFF", "").replace(":", "").split(" ");
+        int top = y + (size - lines.length * 10) / 2 + 1;
+        for (int i = 0; i < lines.length; i++) {
+            Text line = smooth(lines[i]);
+            int width = text.getWidth(line);
+            float k = Math.min(1f, (size - 8f) / Math.max(1, width)); // długie słowa mniejsze
+            context.getMatrices().push();
+            context.getMatrices().translate(x + size / 2f, top + i * 10f, 0f);
+            context.getMatrices().scale(k, k, 1f);
+            context.drawText(text, line, -width / 2, 0, fade(readable(fill), p), false);
+            context.getMatrices().pop();
+        }
+    }
+
     // gładka czcionka z assets/wh1sk/font
     private static final Identifier FONT = Identifier.of("wh1sk", "smooth");
 
     private static Text smooth(String value) {
-        return Text.literal(value).setStyle(Style.EMPTY.withFont(FONT));
+        boolean loaded = MinecraftClient.getInstance().getResourceManager()
+                .getResource(Identifier.of("wh1sk", "font/smooth.json")).isPresent();
+        return loaded ? Text.literal(value).setStyle(Style.EMPTY.withFont(FONT)) : Text.literal(value);
     }
 
     // w pełni okrągłe końce
