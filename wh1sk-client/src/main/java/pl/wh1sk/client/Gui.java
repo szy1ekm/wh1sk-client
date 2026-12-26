@@ -62,10 +62,7 @@ public class Gui {
         // okno wjeżdża od dołu (MenuScreen robi potem pop)
         context.getMatrices().translate(0f, (1 - ease((now - openStart) / 450f)) * 24, 0f);
 
-        for (int i = 6; i > 0; i--) { // miękki cień
-            round(context, -i, -i + 2, w + 2 * i, h + 2 * i, 12 + i, 0x14000000);
-        }
-        round(context, 0, 0, w, h, 12, background);
+        round(context, 0, 0, w, h, 12, (background & 0xFFFFFF) | 0xB0000000);
         // pasek tytułu: okrągły u góry, prosty na dole
         shape(context, 0, 0, w, 22, 11, accent, mix(accent, 0xFF000000, 0.45f), false);
 
@@ -105,77 +102,25 @@ public class Gui {
         x -= Math.round((1 - p) * 10);
         fill = fade(fill, p);
 
-        if (h >= 30) { // duże przyciski to owale
-            oval(context, text, x, y, w, h, fill, label, a, p);
-            return;
-        }
-
-        if (a[3] > 0.05f) round(context, x - 1, y - 1, w + 2, h + 2, fade(0xB0FFFFFF, a[3] * p)); // obwódka
-        round(context, x, y, w, h, fill);
-        context.fill(x + h / 2, y + 1, x + w - h / 2, y + 2, fade(0x30FFFFFF, p)); // połysk u góry
-
         boolean on = label.endsWith(": ON");
         boolean off = label.endsWith(": OFF");
         int textY = y + (h - 8) / 2;
+        boolean row = y >= 40; // wiersz modułu, a nie kategoria
 
-        if (on || off) { // nazwa po lewej, przełącznik po prawej
-            String name = label.substring(0, label.lastIndexOf(':'));
-            context.drawText(text, smooth(name), x + 9, textY, fade(readable(fill), p), false);
-            int sx = x + w - 25;
-            int sy = y + (h - 10) / 2;
-            round(context, sx, sy, 20, 10, fade(mix(0xFF55555F, 0xFF35C759, a[4]), p));
-            int knob = sx + 1 + Math.round(10 * a[4]);
-            round(context, knob, sy + 1, 8, 8, fade(0xFFFFFFFF, p));
-        } else {
-            Text styled = smooth(label);
-            context.drawText(text, styled, x + (w - text.getWidth(styled)) / 2, textY, fade(readable(fill), p), false);
+        if (row) {
+            fill = fade(fill, 0.75f); // półprzezroczyste tło
         }
-    }
+        round(context, x, y, w, h, 8, fill);
 
-    private static void oval(DrawContext context, TextRenderer text, int x, int y, int w, int h,
-                             int fill, String label, float[] a, float p) {
-        int ring = mix(readable(fill), 0xFF35C759, a[4]); // zielona obwódka = włączone
-        if (a[3] > 0.05f) ellipse(context, x - 2, y - 2, w + 4, h + 4, fade(0x60FFFFFF, a[3] * p));
-        ellipse(context, x, y, w, h, fade(ring, p));
-        ellipse(context, x + 2, y + 2, w - 4, h - 4, fill);
+        int textColor = fade(readable(fill | 0xFF000000), p);
+        Text styled = smooth(on || off ? label.substring(0, label.lastIndexOf(':')) : label);
+        int textX = row ? x + 9 : x + (w - text.getWidth(styled)) / 2;
+        context.drawText(text, styled, textX, textY, textColor, false);
 
-        String[] lines = label.replace(": ON", "").replace(": OFF", "").replace(":", "").split(" ");
-        int top = y + (h - lines.length * 10) / 2 + 1;
-        for (int i = 0; i < lines.length; i++) {
-            Text line = smooth(lines[i]);
-            int width = text.getWidth(line);
-            float k = Math.min(1f, (w - 10f) / Math.max(1, width)); // długie słowa mniejsze
-            context.getMatrices().push();
-            context.getMatrices().translate(x + w / 2f, top + i * 10f, 0f);
-            context.getMatrices().scale(k, k, 1f);
-            context.drawText(text, line, -width / 2, 0, fade(readable(fill), p), false);
-            context.getMatrices().pop();
+        if (a[4] > 0.02f) { // niebieski pasek = włączone
+            int bar = Math.round((h - 8) * a[4]);
+            context.fill(x + w - 10, y + (h - bar) / 2, x + w - 8, y + (h + bar) / 2, fade(0xFF1E90FF, p));
         }
-    }
-
-    // wygładzona elipsa w prawdziwych pikselach ekranu
-    private static void ellipse(DrawContext context, int x, int y, int w, int h, int color) {
-        float f = (float) MinecraftClient.getInstance().getWindow().getScaleFactor()
-                * context.getMatrices().peek().getPositionMatrix().m00();
-        int width = Math.round(w * f);
-        int height = Math.round(h * f);
-
-        context.getMatrices().push();
-        context.getMatrices().translate((float) x, (float) y, 0f);
-        context.getMatrices().scale(1 / f, 1 / f, 1f);
-        for (int row = 0; row < height; row++) {
-            float d = (row + 0.5f) / height * 2 - 1;
-            float in = width / 2f * (1 - (float) Math.sqrt(Math.max(0, 1 - d * d)));
-            int full = (int) Math.ceil(in);
-            context.fill(full, row, width - full, row + 1, color);
-            float part = full - in;
-            if (part > 0.02f) {
-                int soft = (Math.round((color >>> 24) * part) << 24) | (color & 0xFFFFFF);
-                context.fill(full - 1, row, full, row + 1, soft);
-                context.fill(width - full, row, width - full + 1, row + 1, soft);
-            }
-        }
-        context.getMatrices().pop();
     }
 
     // gładka czcionka z assets/wh1sk/font
