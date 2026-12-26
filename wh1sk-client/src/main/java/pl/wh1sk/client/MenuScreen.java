@@ -85,6 +85,8 @@ public class MenuScreen extends Screen {
     private String waiting = null; // moduł, który czeka na klawisz
 
     private static boolean bindsOn = true;
+    private static boolean lookHeld = false;
+    private static final String INSPECT = "oglądanie noża";
     private static final java.util.Map<String, Integer> BINDS = new java.util.LinkedHashMap<>();
     private static final java.util.Set<String> held = new java.util.HashSet<>();
 
@@ -158,6 +160,7 @@ public class MenuScreen extends Screen {
         p.setProperty("glow.style", String.valueOf(Glow.style));
         p.setProperty("knife.enabled", String.valueOf(Knife.enabled));
         p.setProperty("knife.style", String.valueOf(Knife.style));
+        p.setProperty("knife.key", String.valueOf(Knife.inspectKey));
         p.setProperty("nameprotect.enabled", String.valueOf(NameProtect.enabled));
         p.setProperty("binds.enabled", String.valueOf(bindsOn));
         for (var bind : BINDS.entrySet()) p.setProperty("bind." + bind.getKey(), String.valueOf(bind.getValue()));
@@ -206,6 +209,7 @@ public class MenuScreen extends Screen {
         Glow.style = (int) number(p, "glow.style", 0, 0, Glow.STYLES.length - 1);
         Knife.enabled = Boolean.parseBoolean(p.getProperty("knife.enabled"));
         Knife.style = (int) number(p, "knife.style", 0, 0, Knife.STYLES.length - 1);
+        Knife.inspectKey = (int) number(p, "knife.key", GLFW.GLFW_KEY_F, GLFW.GLFW_KEY_SPACE, GLFW.GLFW_KEY_LAST);
         NameProtect.enabled = Boolean.parseBoolean(p.getProperty("nameprotect.enabled"));
         bindsOn = Boolean.parseBoolean(p.getProperty("binds.enabled", "true"));
         BINDS.clear();
@@ -233,6 +237,12 @@ public class MenuScreen extends Screen {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null) return;
         long handle = client.getWindow().getHandle();
+
+        // oglądanie noża
+        boolean look = GLFW.glfwGetKey(handle, Knife.inspectKey) == GLFW.GLFW_PRESS;
+        if (look && !lookHeld && client.currentScreen == null) Knife.inspect();
+        lookHeld = look;
+
         for (var bind : BINDS.entrySet()) {
             boolean down = GLFW.glfwGetKey(handle, bind.getValue()) == GLFW.GLFW_PRESS;
             if (!down) {
@@ -722,7 +732,10 @@ public class MenuScreen extends Screen {
             box(context, right, 90, half, 20, theme[2], "+1%");
             box(context, 10, 112, w - 20, 20, theme[2], "Reset (100%)");
         } else if (editingKnife) {
-            box(context, 10, 46, w - 20, 20, theme[1], "< Wróć (Knife)");
+            box(context, 10, 46, half, 20, theme[1], "< Wróć (Knife)");
+            String lookKey = InputUtil.fromKeyCode(Knife.inspectKey, 0).getLocalizedText().getString();
+            box(context, right, 46, half, 20, theme[2],
+                    INSPECT.equals(waiting) ? "Naciśnij klawisz..." : "Oglądanie: " + lookKey);
             for (int i = 0; i < Knife.STYLES.length; i++) {
                 box(context, 10, 68 + i * 22, w - 20, 20, i == Knife.style ? theme[1] : theme[2], Knife.STYLES[i]);
             }
@@ -766,7 +779,7 @@ public class MenuScreen extends Screen {
             }
         }
 
-        if (waiting != null) {
+        if (waiting != null && !INSPECT.equals(waiting)) {
             box(context, 10, 160, w - 20, 18, theme[1],
                     "Naciśnij klawisz: " + waiting + " (Esc = anuluj)");
         }
@@ -902,8 +915,14 @@ public class MenuScreen extends Screen {
 
     private boolean clickKnife(double mx, double my) {
         int w = panelWidth();
-        if (inside(mx, my, 10, 46, w - 20, 20)) {
+        int half = (w - 24) / 2;
+        if (inside(mx, my, 10, 46, half, 20)) {
             editingKnife = false;
+            waiting = null;
+            return true;
+        }
+        if (inside(mx, my, 14 + half, 46, half, 20)) {
+            waiting = INSPECT;
             return true;
         }
         for (int i = 0; i < Knife.STYLES.length; i++) {
@@ -1099,6 +1118,12 @@ public class MenuScreen extends Screen {
         if (waiting != null) {
             if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
                 waiting = null;
+            } else if (keyCode >= 0 && INSPECT.equals(waiting)) {
+                if (!Wh1skClient.menuKey.matchesKey(keyCode, scanCode)) {
+                    Knife.inspectKey = keyCode;
+                    lookHeld = true;
+                    waiting = null;
+                }
             } else if (keyCode >= 0 && !Wh1skClient.menuKey.matchesKey(keyCode, scanCode)) {
                 BINDS.put(waiting, keyCode);
                 held.add(waiting); // nie przełącza od razu po zapisaniu
