@@ -10,6 +10,7 @@ import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.item.ItemStack;
 import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.util.InputUtil;
 import net.minecraft.text.Text;
 import org.lwjgl.glfw.GLFW;
 import pl.wh1sk.client.module.Module;
@@ -70,6 +71,12 @@ public class MenuScreen extends Screen {
     private boolean editingBrightness = false;
     private boolean editingGlow = false;
     private boolean editingKnife = false;
+    private boolean editingBinds = false;
+    private String waiting = null; // moduł, który czeka na klawisz
+
+    private static boolean bindsOn = true;
+    private static final java.util.Map<String, Integer> BINDS = new java.util.LinkedHashMap<>();
+    private static final java.util.Set<String> held = new java.util.HashSet<>();
 
     private static final String[] STATS = {"FPS", "Ping", "TPS"};
     private static final boolean[] statOn = new boolean[STATS.length];
@@ -80,6 +87,7 @@ public class MenuScreen extends Screen {
     // rejestruje napisy na ekranie
     static {
         HudRenderCallback.EVENT.register((context, tickCounter) -> renderStats(context));
+        HudRenderCallback.EVENT.register((context, tickCounter) -> pollBinds());
     }
 
     private static final String[] COLOR_NAMES = {"Czerwony", "Czarny", "Biały", "Różowy", "Niebieski"};
@@ -136,6 +144,8 @@ public class MenuScreen extends Screen {
         p.setProperty("knife.enabled", String.valueOf(Knife.enabled));
         p.setProperty("knife.style", String.valueOf(Knife.style));
         p.setProperty("nameprotect.enabled", String.valueOf(NameProtect.enabled));
+        p.setProperty("binds.enabled", String.valueOf(bindsOn));
+        for (var bind : BINDS.entrySet()) p.setProperty("bind." + bind.getKey(), String.valueOf(bind.getValue()));
         p.setProperty("armor.mode", String.valueOf(armorMode));
         p.setProperty("use.mode", String.valueOf(useMode));
         try (OutputStream out = Files.newOutputStream(configFile())) {
@@ -177,6 +187,13 @@ public class MenuScreen extends Screen {
         Knife.enabled = Boolean.parseBoolean(p.getProperty("knife.enabled"));
         Knife.style = (int) number(p, "knife.style", 0, 0, Knife.STYLES.length - 1);
         NameProtect.enabled = Boolean.parseBoolean(p.getProperty("nameprotect.enabled"));
+        bindsOn = Boolean.parseBoolean(p.getProperty("binds.enabled", "true"));
+        BINDS.clear();
+        for (String key : p.stringPropertyNames()) {
+            if (!key.startsWith("bind.")) continue;
+            int code = (int) number(p, key, -1, -1, GLFW.GLFW_KEY_LAST);
+            if (code >= 0) BINDS.put(key.substring(5), code);
+        }
         armorMode = (int) number(p, "armor.mode", 0, 0, 2);
         useMode = (int) number(p, "use.mode", 1, 0, 2);
     }
@@ -189,6 +206,105 @@ public class MenuScreen extends Screen {
         } catch (NumberFormatException ex) {
             return def;
         }
+    }
+
+    // włącza moduły klawiszami, gdy nie jest otwarte żadne okno
+    private static void pollBinds() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.player == null) return;
+        long handle = client.getWindow().getHandle();
+        for (var bind : BINDS.entrySet()) {
+            boolean down = GLFW.glfwGetKey(handle, bind.getValue()) == GLFW.GLFW_PRESS;
+            if (!down) {
+                held.remove(bind.getKey());
+            } else if (held.add(bind.getKey()) && bindsOn && client.currentScreen == null) {
+                toggle(bind.getKey());
+            }
+        }
+    }
+
+    private static void toggle(String id) {
+        for (int i = 0; i < STATS.length; i++) {
+            if (STATS[i].equals(id)) {
+                statOn[i] = !statOn[i];
+                return;
+            }
+        }
+        for (HudItem e : HUD_ITEMS) {
+            if (e.name.equals(id)) {
+                e.on = !e.on;
+                return;
+            }
+        }
+        switch (id) {
+            case "View Model" -> ViewModel.enabled = !ViewModel.enabled;
+            case "Glow" -> Glow.enabled = !Glow.enabled;
+            case "Knife" -> Knife.enabled = !Knife.enabled;
+            case "NameProtect" -> NameProtect.enabled = !NameProtect.enabled;
+            default -> {
+                for (Module module : ModuleManager.MODULES) {
+                    if (module.getName().equals(id)) module.toggle();
+                }
+            }
+        }
+    }
+
+    // nazwa modułu pod myszą (do bindowania kółkiem)
+    private String moduleAt(double mx, double my) {
+        if (selected == 0) {
+            if (onDot(mx, my, 0)) return "NameProtect";
+            int y = 68;
+            for (Module module : ModuleManager.MODULES) {
+                if (inside(mx, my, 10, y, panelWidth() - 20, 20)) return module.getName();
+                y += 22;
+            }
+        } else if (selected == GAME) {
+            String[] names = {STATS[0], STATS[1], STATS[2], POTIONS.name, USE.name, ARMOR.name,
+                    "View Model", CPS.name, HOUR.name};
+            for (int n = 0; n < names.length; n++) {
+                if (onDot(mx, my, n)) return names[n];
+            }
+        } else if (selected == HUD) {
+            if (onDot(mx, my, 0)) return INVENTORY.name;
+        } else if (selected == VISUALS) {
+            if (onDot(mx, my, 2)) return "Glow";
+            if (onDot(mx, my, 3)) return "Knife";
+        }
+        return null;
+    }
+
+    private int bindW() {
+        return (panelWidth() - 28) / 3;
+    }
+
+    private int bindX(int n) {
+        return 10 + (n % 3) * (bindW() + 4);
+    }
+
+    private int bindY(int n) {
+        return 68 + (n / 3) * 22;
+    }
+
+    // lewy zmienia klawisz, prawy usuwa bind
+    private boolean clickBinds(double mx, double my, int button) {
+        if (button == 0 && inside(mx, my, 10, 46, panelWidth() - 20, 20)) {
+            editingBinds = false;
+            waiting = null;
+            return true;
+        }
+        int n = 0;
+        for (String id : BINDS.keySet()) {
+            if (inside(mx, my, bindX(n), bindY(n), bindW(), ROW_H)) {
+                if (button == 0) waiting = id;
+                if (button == 1) {
+                    BINDS.remove(id);
+                    waiting = null;
+                }
+                return true;
+            }
+            n++;
+        }
+        return false;
     }
 
     private static void renderStats(DrawContext context) {
@@ -458,7 +574,7 @@ public class MenuScreen extends Screen {
         Gui.mouse((mouseX - left()) / scale(), (mouseY - top()) / scale());
         Gui.panel(context, textRenderer, w, panelHeight(), shade(theme[0]), shade(theme[1]), title.getString());
 
-        Gui.view(selected + " " + (editing == null ? "" : editing.name) + editingView + editingBrightness + editingGlow + editingKnife);
+        Gui.view(selected + " " + (editing == null ? "" : editing.name) + editingView + editingBrightness + editingGlow + editingKnife + editingBinds);
         if (!inSettings()) { // w ustawieniach jest tylko przycisk "Wróć"
             for (int i = 0; i < CATEGORIES.length; i++) {
                 box(context, catX(i), 26, CAT_W, CAT_H, i == selected ? theme[1] : theme[2], CATEGORIES[i]);
@@ -468,7 +584,18 @@ public class MenuScreen extends Screen {
         int y = 46;
         int half = (w - 24) / 2;
         int right = 14 + half;
-        if (editing != null) {
+        if (editingBinds) {
+            box(context, 10, 46, w - 20, 20, theme[1], "< Wróć (lewy: zmień, prawy: usuń)");
+            int n = 0;
+            for (var bind : BINDS.entrySet()) {
+                String key = InputUtil.fromKeyCode(bind.getValue(), 0).getLocalizedText().getString();
+                box(context, bindX(n), bindY(n), bindW(), ROW_H, theme[2], bind.getKey() + " [" + key + "]");
+                n++;
+            }
+            if (BINDS.isEmpty()) {
+                box(context, 10, 68, w - 20, 20, theme[2], "Brak bindów: kliknij kółkiem na module");
+            }
+        } else if (editing != null) {
             box(context, 10, 46, w - 20, 20, theme[1], "< Wróć (" + editing.name + ")");
             box(context, 10, 68, half, 20, theme[2], "Mniejsze (-)");
             box(context, right, 68, half, 20, theme[2], "Większe (+) " + Math.round(editing.scale * 100) + "%");
@@ -513,6 +640,7 @@ public class MenuScreen extends Screen {
             }
         } else if (selected == 0) {
             circle(context, 0, NameProtect.enabled, "NameProtect" + (NameProtect.enabled ? ": ON" : ": OFF"));
+            circle(context, 1, bindsOn, "Bind" + (bindsOn ? ": ON" : ": OFF"));
             y = 68;
             for (Module module : ModuleManager.MODULES) {
                 String label = module.getName() + (module.isEnabled() ? ": ON" : ": OFF");
@@ -541,6 +669,11 @@ public class MenuScreen extends Screen {
                     circle(context, 4 + n, n == color, COLOR_NAMES[n] + (n == color ? ": ON" : ": OFF"));
                 }
             }
+        }
+
+        if (waiting != null) {
+            box(context, 10, 160, w - 20, 18, theme[1],
+                    "Naciśnij klawisz: " + waiting + " (Esc = anuluj)");
         }
 
         context.getMatrices().pop();
@@ -579,7 +712,7 @@ public class MenuScreen extends Screen {
     }
 
     private boolean inSettings() {
-        return editing != null || editingView || editingBrightness || editingGlow || editingKnife;
+        return editing != null || editingView || editingBrightness || editingGlow || editingKnife || editingBinds;
     }
 
     private boolean onDot(double mx, double my, int n) {
@@ -722,6 +855,18 @@ public class MenuScreen extends Screen {
                 editingBrightness = false;
                 editingGlow = false;
                 editingKnife = false;
+                waiting = null;
+                return true;
+            }
+        }
+        if (editingBinds) {
+            if (clickBinds(mx, my, button)) return true;
+            return super.mouseClicked(mouseX, mouseY, button);
+        }
+        if (!inSettings() && button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE) {
+            String id = moduleAt(mx, my);
+            if (id != null) {
+                waiting = id;
                 return true;
             }
         }
@@ -735,6 +880,11 @@ public class MenuScreen extends Screen {
         if (selected == 0) {
             if (button == 0 && onDot(mx, my, 0)) {
                 NameProtect.enabled = !NameProtect.enabled;
+                return true;
+            }
+            if (onDot(mx, my, 1)) {
+                if (button == 0) bindsOn = !bindsOn;
+                if (button == 1) editingBinds = true;
                 return true;
             }
             int y = 68;
@@ -822,6 +972,17 @@ public class MenuScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (waiting != null) {
+            if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+                waiting = null;
+            } else if (keyCode >= 0 && !Wh1skClient.menuKey.matchesKey(keyCode, scanCode)) {
+                BINDS.put(waiting, keyCode);
+                held.add(waiting); // nie przełącza od razu po zapisaniu
+                bindsOn = true;
+                waiting = null;
+            }
+            return true;
+        }
         if (Wh1skClient.menuKey.matchesKey(keyCode, scanCode)) {
             close();
             return true;
