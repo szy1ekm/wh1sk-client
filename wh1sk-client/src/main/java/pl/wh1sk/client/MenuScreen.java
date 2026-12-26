@@ -54,12 +54,13 @@ public class MenuScreen extends Screen {
     private static final HudItem HOUR = new HudItem("Hour");
     private static final HudItem USE = new HudItem("Use");
     private static final HudItem COORDS = new HudItem("Koordynaty");
+    private static final HudItem ARRAY_LIST = new HudItem("ArrayList");
     private static final HudItem FPS_POS = new HudItem("FPS");
     private static final HudItem PING_POS = new HudItem("Ping");
     private static final HudItem TPS_POS = new HudItem("TPS");
     private static final HudItem[] STAT_ITEMS = {FPS_POS, PING_POS, TPS_POS};
-    private static final HudItem[] HUD_ITEMS = {INVENTORY, POTIONS, ARMOR, CPS, HOUR, USE, COORDS};
-    private static final HudItem[] MOVABLE = {INVENTORY, POTIONS, ARMOR, CPS, HOUR, USE, COORDS, FPS_POS, PING_POS, TPS_POS};
+    private static final HudItem[] HUD_ITEMS = {INVENTORY, POTIONS, ARMOR, CPS, HOUR, USE, COORDS, ARRAY_LIST};
+    private static final HudItem[] MOVABLE = {INVENTORY, POTIONS, ARMOR, CPS, HOUR, USE, COORDS, ARRAY_LIST, FPS_POS, PING_POS, TPS_POS};
 
     private boolean hudEdit = false; // otwarty edytor HUD
     private HudItem grabbed = null; // element ciągnięty myszą
@@ -303,6 +304,7 @@ public class MenuScreen extends Screen {
             }
         } else if (selected == HUD) {
             if (onDot(mx, my, 0)) return INVENTORY.name;
+            if (onDot(mx, my, 2)) return ARRAY_LIST.name;
         } else if (selected == VISUALS) {
             if (onDot(mx, my, 2)) return "Glow";
             if (onDot(mx, my, 3)) return "Knife";
@@ -362,6 +364,49 @@ public class MenuScreen extends Screen {
         for (int i = 0; i < STATS.length; i++) {
             if (statOn[i]) drawStat(context, client, i);
         }
+        if (ARRAY_LIST.on) drawArrayList(context, client, false);
+    }
+
+    // nazwy wszystkich włączonych modułów, od najdłuższej
+    private static void drawArrayList(DrawContext context, MinecraftClient client, boolean preview) {
+        java.util.List<String> names = new java.util.ArrayList<>();
+        for (Module module : ModuleManager.MODULES) {
+            if (module.isEnabled()) names.add(module.getName());
+        }
+        if (NameProtect.enabled) names.add("NameProtect");
+        for (int i = 0; i < STATS.length; i++) {
+            if (statOn[i]) names.add(STATS[i]);
+        }
+        for (HudItem e : HUD_ITEMS) {
+            if (e != ARRAY_LIST && e.on) names.add(e.name);
+        }
+        if (ViewModel.enabled) names.add("View Model");
+        if (Glow.enabled) names.add("Glow");
+        if (Knife.enabled) names.add("Knife");
+        if (HitEffect.enabled) names.add("Effect");
+        if (names.isEmpty()) {
+            if (!preview) return;
+            names.add("Brak modułów");
+        }
+        names.sort((a, b) -> client.textRenderer.getWidth(b) - client.textRenderer.getWidth(a));
+
+        int w = client.textRenderer.getWidth(names.get(0)) + 6;
+        int h = names.size() * 11;
+        // domyślnie po prawej, pod efektami mikstur
+        place(context, ARRAY_LIST, context.getScaledWindowWidth() - w * ARRAY_LIST.scale - 2, 60, w, h);
+        // po prawej stronie ekranu wyrównuje do prawej, po lewej do lewej
+        boolean right = ARRAY_LIST.left + ARRAY_LIST.width / 2 > context.getScaledWindowWidth() / 2f;
+        int accent = THEMES[color][1];
+        for (int i = 0; i < names.size(); i++) {
+            int textW = client.textRenderer.getWidth(names.get(i));
+            int x = right ? w - textW - 6 : 0;
+            int y = i * 11;
+            context.fill(x, y, x + textW + 6, y + 11, 0x90000000);
+            int bar = right ? x + textW + 4 : x;
+            context.fill(bar, y, bar + 2, y + 11, accent);
+            context.drawTextWithShadow(client.textRenderer, names.get(i), x + (right ? 2 : 4), y + 2, 0xFFFFFFFF);
+        }
+        context.getMatrices().pop();
     }
 
     private static void drawStat(DrawContext context, MinecraftClient client, int i) {
@@ -398,6 +443,7 @@ public class MenuScreen extends Screen {
         for (int i = 0; i < STATS.length; i++) {
             if (statOn[i]) drawStat(context, client, i);
         }
+        if (ARRAY_LIST.on) drawArrayList(context, client, true);
         for (HudItem e : MOVABLE) {
             if (!shown(e)) continue;
             boolean hover = e == grabbed || over(e, mouseX, mouseY);
@@ -780,6 +826,7 @@ public class MenuScreen extends Screen {
         } else if (selected == HUD) {
             toggleCircle(context, INVENTORY, 0);
             circle(context, 1, false, "Edytor HUD");
+            toggleCircle(context, ARRAY_LIST, 2);
         } else if (selected == VISUALS) {
             circle(context, 0, false, "Kolor: " + COLOR_NAMES[color]);
             circle(context, 1, false, "Jasność: " + brightness + "%");
@@ -809,6 +856,7 @@ public class MenuScreen extends Screen {
             if (editing == HOUR) drawHour(context, client);
             if (editing == USE) drawUse(context, client, true);
             if (editing == COORDS) drawCoords(context, client);
+            if (editing == ARRAY_LIST) drawArrayList(context, client, true);
         }
     }
 
@@ -1075,6 +1123,7 @@ public class MenuScreen extends Screen {
             if (clickItem(COORDS, mx, my, 9, button)) return true;
         }
         if (selected == HUD && clickItem(INVENTORY, mx, my, 0, button)) return true;
+        if (selected == HUD && clickItem(ARRAY_LIST, mx, my, 2, button)) return true;
         if (selected == HUD && button == 0 && onDot(mx, my, 1)) {
             hudEdit = true;
             return true;
