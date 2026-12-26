@@ -5,10 +5,7 @@ import net.minecraft.client.render.VertexConsumer;
 import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.item.ItemStack;
 
-import java.lang.reflect.InvocationHandler;
-import java.lang.reflect.Proxy;
-
-// pulsujący glow na przedmiocie trzymanym w ręce
+// mieniący się glow na przedmiocie w ręce, jak szkło w słońcu
 public class Glow {
     public static boolean enabled = false;
     public static int style = 0;
@@ -27,42 +24,75 @@ public class Glow {
     public static VertexConsumerProvider wrap(VertexConsumerProvider original, ItemStack stack) {
         if (!enabled || stack.isEmpty()) return original;
 
-        long time = System.currentTimeMillis();
-        double wave = (Math.sin(time / 300.0) + 1) / 2;
-        double mix = (Math.sin(time / 700.0) + 1) / 2;
-        double strength = 0.45 + 0.4 * wave; // siła koloru
-
-        int[] tint = new int[3];
-        for (int i = 0; i < 3; i++) {
-            int shift = 16 - 8 * i;
-            tint[i] = (int) (((COLORS[style][0] >> shift) & 255) * (1 - mix)
-                    + ((COLORS[style][1] >> shift) & 255) * mix);
-        }
-
-        InvocationHandler handler = (proxy, method, args) -> {
-            Object result = method.invoke(original, args);
-            return result instanceof VertexConsumer consumer ? tinted(consumer, tint, strength) : result;
-        };
-        return (VertexConsumerProvider) Proxy.newProxyInstance(VertexConsumerProvider.class.getClassLoader(),
-                new Class<?>[]{VertexConsumerProvider.class}, handler);
+        return layer -> new Shimmer(original.getBuffer(layer));
     }
 
-    private static VertexConsumer tinted(VertexConsumer target, int[] tint, double strength) {
-        InvocationHandler handler = (proxy, method, args) -> {
-            if (method.isDefault()) return InvocationHandler.invokeDefault(proxy, method, args);
+    // kolor w danym punkcie: przelewa się między dwoma odcieniami, a po nim sunie biały błysk
+    private static int[] shimmer(int[] base, float x, float y) {
+        double time = System.currentTimeMillis();
+        double mix = (Math.sin(time / 450.0 + x * 7 - y * 5) + 1) / 2;
+        double shine = Math.pow((Math.sin((x + y) * 9 - time / 220.0) + 1) / 2, 4);
+        // co 2 sekundy krótki mocny rozbłysk, jak odbicie słońca
+        double flash = Math.pow(Math.max(0, Math.sin(time / 320.0)), 24);
+        double white = Math.min(1, shine + flash);
 
-            Class<?>[] p = method.getParameterTypes();
-            if (p.length == 4 && p[0] == int.class && p[1] == int.class
-                    && p[2] == int.class && p[3] == int.class) {
-                args = args.clone();
-                for (int i = 0; i < 3; i++) {
-                    args[i] = (int) ((Integer) args[i] * (1 - strength) + tint[i] * strength);
-                }
-            }
-            Object result = method.invoke(target, args);
-            return result == target ? proxy : result;
-        };
-        return (VertexConsumer) Proxy.newProxyInstance(VertexConsumer.class.getClassLoader(),
-                new Class<?>[]{VertexConsumer.class}, handler);
+        int[] result = new int[3];
+        for (int i = 0; i < 3; i++) {
+            int shift = 16 - 8 * i;
+            double tint = ((COLORS[style][0] >> shift) & 255) * (1 - mix)
+                    + ((COLORS[style][1] >> shift) & 255) * mix;
+            double colored = base[i] * 0.2 + tint * 0.8;
+            result[i] = (int) Math.min(255, colored + (255 - colored) * white);
+        }
+        return result;
+    }
+
+    // przekazuje wierzchołki dalej i po drodze zmienia im kolor
+    private static class Shimmer implements VertexConsumer {
+        private final VertexConsumer target;
+        private float x, y; // pozycja ostatniego wierzchołka
+
+        Shimmer(VertexConsumer target) {
+            this.target = target;
+        }
+
+        @Override
+        public VertexConsumer vertex(float vx, float vy, float vz) {
+            x = vx;
+            y = vy;
+            target.vertex(vx, vy, vz);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer color(int red, int green, int blue, int alpha) {
+            int[] c = shimmer(new int[]{red, green, blue}, x, y);
+            target.color(c[0], c[1], c[2], alpha);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer texture(float u, float v) {
+            target.texture(u, v);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer overlay(int u, int v) {
+            target.overlay(u, v);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer light(int u, int v) {
+            target.light(u, v);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer normal(float nx, float ny, float nz) {
+            target.normal(nx, ny, nz);
+            return this;
+        }
     }
 }
